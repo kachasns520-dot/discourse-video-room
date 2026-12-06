@@ -64,6 +64,11 @@ export default class VideoRoomImmersive extends Component {
   @tracked sheetOpen = false;
   @tracked collectionOpen = false;
   @tracked detailOpen = false;
+  // 详情面板里的说明默认收两行，点「展开」看全。
+  // 长说明（合集帖那种几百字）直接铺开会把「更多视频」推到屏外。
+  @tracked descExpanded = false;
+  // 说明是否长到需要「展开」：短说明不显示这个按钮。
+  @tracked descLong = false;
   // 下拉关闭时面板跟手位移（px）。0 表示没在拖。
   @tracked detailDragY = 0;
   // 底部详情里已画出的「更多视频」条数。先 10 条，滑到底再追加 10 条。
@@ -1344,6 +1349,18 @@ export default class VideoRoomImmersive extends Component {
   }
 
   @action
+  toggleDesc() {
+    this.descExpanded = !this.descExpanded;
+  }
+
+  // 打开详情时量一次：说明超过两行才显示「展开」按钮。
+  // 短说明（一两句）不该出现这个按钮，那会让面板看着啰嗦。
+  @action
+  measureDesc(element) {
+    this.descLong = element.scrollHeight > element.clientHeight + 2;
+  }
+
+  @action
   closeSheet() {
     this.sheetOpen = false;
     this.inputFocused = false;
@@ -2131,7 +2148,26 @@ export default class VideoRoomImmersive extends Component {
 
           <p class="vr-immersive__detail-title">{{this.slide.title}}</p>
           {{#if this.excerptHtml}}
-            <p class="vr-immersive__detail-desc">{{this.excerptHtml}}</p>
+            <p
+              class="vr-immersive__detail-desc
+                {{if this.descExpanded 'is-expanded'}}"
+              {{didInsert this.measureDesc}}
+            >{{this.excerptHtml}}</p>
+            {{#if this.descLong}}
+              <button
+                class="vr-immersive__detail-more"
+                type="button"
+                {{on "click" this.toggleDesc}}
+              >
+                {{i18n
+                  (if
+                    this.descExpanded
+                    "video_room.collapse"
+                    "video_room.expand"
+                  )
+                }}
+              </button>
+            {{/if}}
           {{/if}}
           <div class="vr-immersive__detail-meta">{{this.metaLine}}</div>
 
