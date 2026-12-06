@@ -155,6 +155,19 @@ export default function videoSources(cooked, allowedHosts = "") {
             encodeURIComponent(window.location.origin),
         });
       }
+    } else if (el.tagName === "IFRAME") {
+      // 核心把 B 站渲染成 <iframe class="bilibili-onebox" src="...bvid=BVxxx">：
+      // BV 号在 src 的查询参数里，既没有 <a> 也没有 aside.onebox。
+      // 只认 <a href> 的话这整帖一条视频都抽不出来，播放器就不显示（实测）。
+      const src = el.getAttribute("src") || "";
+      if (/bilibili\.com|b23\.tv/.test(src)) {
+        const info = bilibiliFromLink(src);
+        if (info && !found.some((item) => item.embed === info.embed)) {
+          // 复用页面上这颗 iframe 自己的播放器地址，比自己拼更准
+          info.embed = src;
+          found.push(info);
+        }
+      }
     } else if (el.tagName === "ASIDE" && el.classList?.contains("onebox")) {
       // B 站这类站外卡片：标题在 h3 的链接里，封面在 .aspect-image 的图上
       const link = el.querySelector(
