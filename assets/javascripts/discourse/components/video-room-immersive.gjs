@@ -212,6 +212,20 @@ export default class VideoRoomImmersive extends Component {
   // 详情面板下拉关闭：手指往下拖过 80px 就关，拖的过程中面板跟手。
   // 照视频内页那个 sheetGestures 的做法（同一套阈值与判定），
   // 区别只有一样：列表滚到中间时不接管手势，否则用户想往上翻列表会误关面板。
+  // Esc 关面板。之前没有键盘退出：面板打开后只能用鼠标点那个
+  // 没有文字的关闭按钮（28×21），键盘用户退不出来。
+  // 挂在 document 上，焦点在面板里任何位置都能触发。
+  escToClose = modifier((element, [isOpen]) => {
+    const onKey = (event) => {
+      if (event.key === "Escape" && isOpen) {
+        this.closeSheet();
+      }
+    };
+
+    element.ownerDocument.addEventListener("keydown", onKey);
+    return () => element.ownerDocument.removeEventListener("keydown", onKey);
+  });
+
   detailGestures = modifier((element) => {
     const onStart = (event) => {
       // 只有「手指落在网格上且网格所在面板已经滚下去」才让给列表。
@@ -610,6 +624,10 @@ export default class VideoRoomImmersive extends Component {
     this.slideVideoIndex = wasFirstLoad
       ? Number(this.args.model?.initialVideoIndex) || 0
       : 0;
+    // 集数已经重置了，地址栏也要跟着改：#applyIndex 在换屏时
+    // 先 syncUrl 再 loadSlide，那一次写进去的还是上一屏的 v=N，
+    // 不改的话滑到新的一屏地址里会留着不属于它的集数。
+    this.syncUrl();
     this.#firstLoadDone = true;
     this.danmakuRows = [];
     this.expanded = false;
@@ -639,6 +657,9 @@ export default class VideoRoomImmersive extends Component {
       this.readPostState();
       this.slideReady = true;
       this.noVideo = !this.videos.length;
+      // 换屏时节点不会重建（Glimmer 的 key 写成了 HTML 属性，等于没写，
+      // didInsert 只在首屏触发一次），这里必须自己把播放器装回来。
+      this.#remountPlayer();
       this.#loadDanmakuInBackground();
       this.prefetchNeighbours();
       return;
@@ -665,6 +686,8 @@ export default class VideoRoomImmersive extends Component {
     this.slideReady = true;
     // 这一屏没有视频（分类里的公告 / 纯文字帖）：不留一整屏纯黑。
     this.noVideo = !this.videos.length;
+    // 同上：换屏后自己重挂播放器
+    this.#remountPlayer();
     this.#loadDanmakuInBackground();
     this.prefetchNeighbours();
   }
@@ -731,7 +754,6 @@ export default class VideoRoomImmersive extends Component {
     // 先把旧的播放元素摘掉：换集时新旧 <video> 会同时存在一帧，
     // 旧的那帧封面就会闪一下。
     this.#teardownPlayer();
-    this.#teardownPlayer();
     this.stopTicking();
     // 换集后旧输入框已经不在，暂停标记也要跟着清，不然下一集永远停在原地
     this.inputFocused = false;
@@ -739,6 +761,8 @@ export default class VideoRoomImmersive extends Component {
     this.slideVideoIndex = index;
     this.danmakuRows = [];
     this.syncUrl();
+    // 摘掉旧的之后必须马上装新的，不然这一集没有播放器
+    this.#remountPlayer();
     await this.loadDanmaku();
   }
 
@@ -854,6 +878,8 @@ export default class VideoRoomImmersive extends Component {
   @action
   registerFrame(element) {
     this.frame = element;
+    this.videoElement = null;
+    this.youtubeHostElement = null;
     this.#mountPlayer(() =>
       createPlayer(this.currentVideo, { iframe: element })
     );
@@ -861,6 +887,10 @@ export default class VideoRoomImmersive extends Component {
 
   @action
   registerVideo(element) {
+    // 存下这个元素：换集时要靠它重新挂播放器，
+    // 而 didInsert 只在节点重新插入时才触发，换集不会触发。
+    this.videoElement = element;
+    this.youtubeHostElement = null;
     const apply = () => {
       if (element.videoWidth && element.videoHeight) {
         this.aspect = element.videoWidth + " / " + element.videoHeight;
@@ -880,6 +910,8 @@ export default class VideoRoomImmersive extends Component {
   // 进度和播放状态由它给，弹幕才能按真实时间上屏、点输入框才能暂停。
   @action
   registerYoutubeHost(element) {
+    this.youtubeHostElement = element;
+    this.videoElement = null;
     this.#syncAspect();
     this.#mountPlayer(() =>
       createPlayer(this.currentVideo, { youtubeHost: element })
@@ -1526,6 +1558,56 @@ export default class VideoRoomImmersive extends Component {
     this.layer?.setOptions({});
   }
 
+  /**
+   * 换集之后重新挂播放器。
+   *
+   * #mountPlayer 只在 didInsert 时被调用，而换集不会让节点重新插入，
+   * 所以换完必须自己再挂一次；否则摘掉旧的后就再也没人装新的，
+   * 画面直接变黑（实测换到第 5 集 iframe 与 video 都是 0 个）。
+   */
+  #remountPlayer() {
+    this.#syncAspect();
+    const video = this.currentVideo;
+
+    if (!video) {
+      this.#teardownPlayer();
+      return;
+    }
+
+    if (video.kind === "youtube") {
+      if (this.youtubeHostElement) {
+        this.#mountPlayer(() =>
+          createPlayer(video, { youtubeHost: this.youtubeHostElement })
+        );
+        this.#refineYoutubeAspect();
+      } else {
+        this.#teardownPlayer();
+      }
+      return;
+    }
+
+    // B 站等跨域源走 iframe
+    if (video.embed) {
+      if (this.frame) {
+        this.#mountPlayer(() =>
+          createPlayer(video, { iframe: this.frame })
+        );
+      } else {
+        this.#teardownPlayer();
+      }
+      return;
+    }
+
+    // 站内文件
+    if (this.videoElement) {
+      this.#mountPlayer(() =>
+        createPlayer(video, { videoElement: this.videoElement })
+      );
+    } else {
+      this.#teardownPlayer();
+    }
+  }
+
   /** 换播放器只在这一处：先拆旧的再装新的，组件不再判断是哪种源。 */
   #mountPlayer(build) {
     this.#teardownPlayer();
@@ -1546,6 +1628,7 @@ export default class VideoRoomImmersive extends Component {
     <div
       class="vr-immersive {{if this.sheetOpen 'is-dm-open'}}"
       {{willDestroy this.teardown}}
+      {{this.escToClose this.sheetOpen}}
     >
       <div
         class="vr-immersive__track"
@@ -1597,12 +1680,6 @@ export default class VideoRoomImmersive extends Component {
                     <video
                       class="vr-immersive__player"
                       controls
-                      key={{concat
-                        "imm-"
-                        this.currentIndex
-                        "-"
-                        this.slideVideoIndex
-                      }}
                       playsinline
                       preload="metadata"
                       src={{this.currentVideo.src}}
@@ -1612,12 +1689,6 @@ export default class VideoRoomImmersive extends Component {
                     {{! 官方 IFrame API 要自己建播放器节点，这里只给挂载点 }}
                     <div
                       class="vr-immersive__frame vr-immersive__frame--yt"
-                      key={{concat
-                        "imm-yt-"
-                        this.currentIndex
-                        "-"
-                        this.slideVideoIndex
-                      }}
                       {{didInsert this.registerYoutubeHost}}
                     ></div>
                   {{else}}
