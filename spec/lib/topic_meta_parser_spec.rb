@@ -74,6 +74,18 @@ RSpec.describe VideoRoom::TopicMetaParser do
       expect(result.cover_url).to be_nil
     end
 
+    it "识别 iframe 形态的 B 站 onebox（BV 号在 src 参数里）" do
+      cooked = <<~HTML
+        <p>01 某团 · 某曲<br>
+        <iframe class="bilibili-onebox" src="https://player.bilibili.com/player.html?bvid=BV1fgyWzfE1F&amp;high_quality=1"></iframe></p>
+      HTML
+
+      result = described_class.parse(cooked)
+
+      expect(result.kind).to eq("bilibili")
+      expect(result.source_url).to include("BV1fgyWzfE1F")
+    end
+
     it "识别 B 站 av 号" do
       cooked = '<p><a href="https://www.bilibili.com/video/av170001">旧地址</a></p>'
 

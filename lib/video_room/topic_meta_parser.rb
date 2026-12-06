@@ -110,13 +110,17 @@ module ::VideoRoom
       )
     end
 
+    # B 站有两种渲染形态：
+    #   1. onebox 成功：<iframe class="bilibili-onebox" src="...bvid=BVxxx...">
+    #      BV 号在 src 的查询参数里，不在 href 里
+    #   2. onebox 失败/纯链接：<a href="https://www.bilibili.com/video/BVxxx">
     def parse_bilibili(doc)
-      doc.css("a[href]").each do |anchor|
-        href = anchor["href"].to_s
-        next unless href.match?(/bilibili\.com|b23\.tv/)
+      doc.css("iframe[src], a[href]").each do |node|
+        url = (node["src"] || node["href"]).to_s
+        next unless url.match?(/bilibili\.com|b23\.tv/)
 
-        bv = href[BILIBILI_BV, 1]
-        av = href[BILIBILI_AV, 1]
+        bv = url[BILIBILI_BV, 1]
+        av = url[BILIBILI_AV, 1]
         next if bv.nil? && av.nil?
 
         return Result.new(
