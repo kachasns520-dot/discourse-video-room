@@ -33,9 +33,11 @@ export default class VideoRoomListCard extends Component {
       return null;
     }
     try {
+      // 站内相对路径要补当前域名；外站地址（YouTube 封面这类）原样返回。
+      // 之前无条件拼 window.location.origin + pathname，会把
+      // i.ytimg.com 换成我们的域名，图 404。
       const parsed = new URL(raw, window.location.origin);
-      // 旧主机名（//localhost:3000/...）在别的主机上会变破图，统一改成当前域
-      return window.location.origin + parsed.pathname + parsed.search;
+      return parsed.href;
     } catch {
       return null;
     }
