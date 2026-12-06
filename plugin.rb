@@ -37,6 +37,38 @@ after_initialize do
   # 举报进官方审核队列，员工在 /review 里用熟悉的那套界面处理。
   register_reviewable_type ReviewableVideoRoomDanmaku
 
+  # 视频卡片要的封面与时长：值是别的插件（kpann-video-page）写进 custom_fields 的，
+  # 关掉那个插件后序列化就断了，卡片会全部变成没有封面的空块。
+  # 这里只把已有字段挂到接口上，不写库、不解析正文。
+  # 只在视频分类的列表里带这两个字段，别的地方不多传。
+  VIDEO_CATEGORY_ID = -> { SiteSetting.video_room_category.to_i }
+  in_video_category =
+    lambda do |object|
+      topic = object.is_a?(Topic) ? object : object.topic
+      category_id = VIDEO_CATEGORY_ID.call
+      category_id.positive? && topic&.category_id == category_id && topic&.deleted_at.nil?
+    end
+
+  add_to_serializer(
+    :topic_list_item,
+    :kpann_cover_url,
+    include_condition: -> { in_video_category.call(object) },
+  ) { object.custom_fields["kpann_cover_url"] }
+
+  add_to_serializer(
+    :topic_list_item,
+    :kpann_duration,
+    include_condition: -> { in_video_category.call(object) },
+  ) { object.custom_fields["kpann_duration"] }
+
+  add_to_serializer(:topic_view, :kpann_cover_url) do
+    object.topic.custom_fields["kpann_cover_url"]
+  end
+
+  add_to_serializer(:topic_view, :kpann_duration) do
+    object.topic.custom_fields["kpann_duration"]
+  end
+
   # 用户被彻底删除时，把他在弹幕里留下的内容一起软删。
   #
   # 匿名化不挂这里：核心的 UserAnonymizer 会把用户名换成 anonXXXX、内容原样保留，
