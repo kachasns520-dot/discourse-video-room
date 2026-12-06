@@ -212,12 +212,26 @@ export default class VideoRoomImmersive extends Component {
   // 详情面板下拉关闭：手指往下拖过 80px 就关，拖的过程中面板跟手。
   // 照视频内页那个 sheetGestures 的做法（同一套阈值与判定），
   // 区别只有一样：列表滚到中间时不接管手势，否则用户想往上翻列表会误关面板。
-  // Esc 关面板。之前没有键盘退出：面板打开后只能用鼠标点那个
-  // 没有文字的关闭按钮（28×21），键盘用户退不出来。
-  // 挂在 document 上，焦点在面板里任何位置都能触发。
-  escToClose = modifier((element, [isOpen]) => {
+  // Esc 关面板。
+  //
+  // 这里有三个独立的面板，各自一个状态位，不是一个 isOpen：
+  //   detailOpen      详情（点标题打开）
+  //   collectionOpen  合集列表
+  //   sheetOpen       弹幕面板
+  // 只判 sheetOpen 的话，合集和详情按 Esc 完全没反应（实测确认）。
+  // 按「最后打开的最先关」的顺序退，一次只关一层。
+  escToClose = modifier((element, [states]) => {
     const onKey = (event) => {
-      if (event.key === "Escape" && isOpen) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      const { detailOpen, collectionOpen, sheetOpen } = states;
+
+      if (detailOpen) {
+        this.closeDetail();
+      } else if (collectionOpen) {
+        this.collectionOpen = false;
+      } else if (sheetOpen) {
         this.closeSheet();
       }
     };
@@ -1628,7 +1642,7 @@ export default class VideoRoomImmersive extends Component {
     <div
       class="vr-immersive {{if this.sheetOpen 'is-dm-open'}}"
       {{willDestroy this.teardown}}
-      {{this.escToClose this.sheetOpen}}
+      {{this.escToClose (hash detailOpen=this.detailOpen collectionOpen=this.collectionOpen sheetOpen=this.sheetOpen)}}
     >
       <div
         class="vr-immersive__track"
