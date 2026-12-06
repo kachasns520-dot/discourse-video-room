@@ -12,6 +12,7 @@ import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
 import DanmakuSession from "../lib/danmaku-session.js";
+import { reportVideoDuration } from "../lib/video-meta.js";
 import { createPlayer } from "../lib/video-player.js";
 import videoSources from "../lib/video-sources.js";
 import {
@@ -454,6 +455,8 @@ export default class VideoRoomTopicPlayer extends Component {
         this.aspect = aspect;
         this.layer?.setOptions({});
       }
+      // 站内视频的真实时长只有这里能拿到：回传给服务端存下来。
+      reportVideoDuration(this.topicId, element);
     };
     element.addEventListener("loadedmetadata", apply);
     apply();

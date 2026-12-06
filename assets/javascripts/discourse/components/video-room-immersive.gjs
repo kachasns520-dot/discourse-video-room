@@ -21,6 +21,7 @@ import DanmakuSession from "../lib/danmaku-session.js";
 import { toggleFollow, toggleLike } from "../lib/post-actions.js";
 import { primeTopicCache } from "../lib/room-comments.js";
 import mapTopics from "../lib/topic-list.js";
+import { reportVideoDuration } from "../lib/video-meta.js";
 import { createPlayer } from "../lib/video-player.js";
 import videoSources from "../lib/video-sources.js";
 import {
@@ -864,6 +865,9 @@ export default class VideoRoomImmersive extends Component {
       if (element.videoWidth && element.videoHeight) {
         this.aspect = element.videoWidth + " / " + element.videoHeight;
       }
+      // 站内视频的真实时长只有这里能拿到：回传给服务端存下来，
+      // 列表卡片与合集抽屉下次直接显示。跨域 iframe 走不到这段。
+      reportVideoDuration(this.slide?.id, element);
     };
     element.addEventListener("loadedmetadata", apply);
     apply();

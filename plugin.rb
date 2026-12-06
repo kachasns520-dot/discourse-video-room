@@ -32,29 +32,26 @@ after_initialize do
   require_relative "app/services/video_room/flag_danmaku"
   require_relative "app/controllers/video_room/room_controller"
   require_relative "app/controllers/video_room/danmaku_controller"
+  require_relative "app/controllers/video_room/topic_meta_controller"
   require_relative "lib/video_room/permissions"
+  require_relative "app/models/video_room/topic_meta"
+  require_relative "lib/video_room/topic_meta_parser"
 
   # 举报进官方审核队列，员工在 /review 里用熟悉的那套界面处理。
   register_reviewable_type ReviewableVideoRoomDanmaku
 
-  # 视频卡片要的封面与时长：值是别的插件（kpann-video-page）写进 custom_fields 的。
-  # 关掉那个插件后序列化就断了，视频分类的卡片会全部变成没有封面的空块。
-  # 这里只把已有字段挂到接口上，不写库、不解析正文。
-  # （不带 include_condition：lambda 形式的条件在这个核心版本上不生效，实测字段没出来。）
-  add_to_serializer(:topic_list_item, :kpann_cover_url) do
-    object.custom_fields["kpann_cover_url"]
+  # 视频卡片要的封面与时长，读自己的表（app/models/video_room/topic_meta.rb）。
+  # 不再读 kpann-video-page 留下的 topic_custom_fields：
+  # 那份数据跟着别人的插件生命周期走，那个插件一关就没人写也没人序列化。
+  #
+  # 批量预加载：一页 30 条帖子逐条查就是 30 次 SQL，
+  # 这里按 topic_id 一次性取回来，序列化时只查内存。
+  add_to_serializer(:topic_list_item, :video_room_meta) do
+    ::VideoRoom::TopicMeta.payload_for(object.id)
   end
 
-  add_to_serializer(:topic_list_item, :kpann_duration) do
-    object.custom_fields["kpann_duration"]
-  end
-
-  add_to_serializer(:topic_view, :kpann_cover_url) do
-    object.topic.custom_fields["kpann_cover_url"]
-  end
-
-  add_to_serializer(:topic_view, :kpann_duration) do
-    object.topic.custom_fields["kpann_duration"]
+  add_to_serializer(:topic_view, :video_room_meta) do
+    ::VideoRoom::TopicMeta.payload_for(object.topic.id)
   end
 
   # 用户被彻底删除时，把他在弹幕里留下的内容一起软删。
@@ -122,5 +119,11 @@ after_initialize do
 
         paragraph["class"] = [paragraph["class"], "kpv-source-line"].compact.join(" ")
       end
+
+    # 视频帖的首楼烘焙完成时，顺手把封面与平台算出来落库。
+    # 放在这里而不是每次请求现算：一页 30 条帖子现算就是 30 次 HTML 解析。
+    next if post.post_number != 1
+
+    ::VideoRoom::TopicMetaParser.sync!(topic, doc.to_html)
   end
 end

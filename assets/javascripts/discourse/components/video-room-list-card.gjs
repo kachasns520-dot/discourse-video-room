@@ -23,7 +23,12 @@ export default class VideoRoomListCard extends Component {
 
   // 封面：优先插件字段（生产由 kpann-video-page 写入），退回核心的 image_url。
   get cover() {
-    const raw = this.topic?.kpann_cover_url || this.topic?.image_url;
+    // 封面：本插件自己解析出来的优先（video_room_meta.cover_url），
+    // 老字段与核心 image_url 只作回退。
+    const raw =
+      this.topic?.video_room_meta?.cover_url ||
+      this.topic?.kpann_cover_url ||
+      this.topic?.image_url;
     if (!raw) {
       return null;
     }
@@ -51,7 +56,10 @@ export default class VideoRoomListCard extends Component {
 
   /** 时长角标：只有真的拿到秒数才画，不猜。 */
   get duration() {
-    const seconds = Number(this.topic?.kpann_duration);
+    const seconds = Number(
+      this.topic?.video_room_meta?.duration_seconds ??
+        this.topic?.kpann_duration,
+    );
     if (!seconds || seconds <= 0) {
       return null;
     }

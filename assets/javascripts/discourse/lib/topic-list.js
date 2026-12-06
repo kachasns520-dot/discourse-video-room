@@ -40,7 +40,10 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
       return {
         ...base,
         username: user?.username || null,
-        duration: topic.kpann_duration || null,
+        // 时长优先读本插件自己的字段（video_room_meta.duration_seconds），
+        // 老字段只作为过渡期的回退。
+        duration:
+          topic.video_room_meta?.duration_seconds ?? topic.kpann_duration ?? null,
       };
     }
 
