@@ -1,0 +1,53 @@
+plugins:
+  video_room_enabled:
+    default: false
+    client: true
+
+  video_room_category:
+    type: category
+    default: ""
+    client: true
+
+  video_room_danmaku_enabled:
+    default: true
+    client: true
+
+  video_room_danmaku_categories:
+    type: category_list
+    default: ""
+    client: true
+
+  video_room_danmaku_max_length:
+    default: 100
+    min: 10
+    max: 200
+    client: true
+
+  video_room_danmaku_min_trust_level:
+    default: 1
+    min: 0
+    max: 4
+    client: true
+
+  video_room_danmaku_colored_groups:
+    type: group_list
+    list_type: compact
+    default: ""
+    client: true
+
+  video_room_danmaku_rate_limit:
+    default: 10
+    min: 1
+    max: 60
+    client: false
+
+  video_room_danmaku_flag_min_trust_level:
+    default: 1
+    min: 0
+    max: 4
+    client: false
+
+  video_room_allowed_video_hosts:
+    type: host_list
+    default: ""
+    client: true

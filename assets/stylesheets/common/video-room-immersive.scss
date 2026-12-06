@@ -1,0 +1,1847 @@
+/*! build-stamp: 20261128220004n */
+// 沉浸式：一屏一支，上下滑动换。手机主用，桌面也能开。
+// 版式照 LightSNS 的手机视频页：画面铺满、右侧竖排互动栏、底部信息块与合集入口条，
+// 弹幕发送面板从底部升起。颜色沿用桌面那一套（黑底 + 白字 + #fe2c55 强调）。
+@use "lib/viewport";
+
+.vr-immersive {
+  --vr-ink: #fff;
+  --vr-ink-soft: rgb(255 255 255 / 58%);
+  --vr-accent: #fe2c55;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+  color: var(--vr-ink);
+  overflow: hidden;
+}
+
+// 没有视频的屏：不要一整屏纯黑，给一行说明；仍是整屏高，照样能继续滑
+.vr-immersive__novideo {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 0;
+  translate: 0 -50%;
+  margin: 0;
+  padding-inline: var(--space-4);
+  color: rgb(var(--primary-rgb), 0.55);
+  font-size: var(--font-down-1);
+  text-align: center;
+  pointer-events: none;
+}
+
+// 换屏后的入场：只动 transform / opacity，不碰滚动与吸附
+.vr-immersive__slide.is-entering {
+  animation: vr-immersive-enter 280ms ease-out both;
+}
+
+@keyframes vr-immersive-enter {
+  from {
+    opacity: 0.75;
+    transform: translateY(2.5%) scale(0.995);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.vr-immersive__track {
+  height: 100%;
+  overflow-y: auto;
+
+  // 吸附交给浏览器（跟 YouTube / TikTok 那些实现一致：mandatory + 每屏 start）。
+  // 阈值、惯性、落位全由它算，我们不参与。唯一例外是手指落在跨域 iframe 上，
+  // 那一小段由 stageGestures 临时把 snapType 设成 none，松手立刻还原。
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+
+  // 让浏览器把纵向手势还给滚动容器（舞台上那条免责声明式的 touchmove
+  // 只能靠 preventDefault 抢，给了这个就不用抢）。
+  touch-action: pan-y;
+
+  // 手指一路拖到底时不要触发下拉刷新 / 回弹到页面上层。
+  overscroll-behavior-y: contain;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.vr-immersive__slide {
+  position: relative;
+  height: 100%;
+  background: #000;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow: hidden;
+}
+
+// 相邻屏的封面：手指拖到一半时露出的是下一屏的封面，不是纯黑。
+.vr-immersive__slide-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+}
+
+.vr-immersive__stage {
+  // 尺寸容器：屏幕层用 cqw / cqh 算出「按比例贴合画面」的盒子，
+  // 竖屏视频在窄屏、横屏视频在宽屏都不会再超出去。
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
+// 跨域 iframe 屏的换屏手势带：把「画面之外的上下黑边」整块接过来。
+// 中间 16:9 那块仍然让给平台自己（进度条、弹幕开关、全屏键都在那儿）。
+// 高度按 16:9 反推：半屏 50% 减去 9/32 个屏宽 = 画面上下黑边的实际高度。
+.vr-immersive__swipe-band {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 5;
+  background: transparent;
+
+  // 这一层专门用来接手势，必须允许纵向 pan 被 JS 接管
+  touch-action: none;
+
+  // 只在上下各留一条窄带用来接手势：iframe 是全屏铺满的，
+  // 带宽给大了就会把平台自己的控件（播放键、进度条、全屏键）一起挡住。
+  // 上：覆盖 YouTube 标题浮层那块；下：避开底部控制条。
+  &.--top {
+    top: 0;
+    height: 4rem;
+  }
+
+  // 下带要避开平台自己的控制条：B 站手机版控制条贴底约 44px 高，
+  // 播放键、进度条、全屏键全在里面。所以下带不贴底，往上抬到控制条以上，
+  // 只接控制条与画面之间的那条黑边，整条横跨——控制条那一行一点不压。
+  &.--bottom {
+    bottom: 4rem;
+    height: 3rem;
+    inset-inline: 0;
+  }
+}
+
+.vr-immersive__screen {
+  // 弹幕与全屏命中区的落点：与视频同样的比例、居中，只盖画面本体，不压上下黑边
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+
+  // 视频在舞台里是 contain 的：一边贴满、另一边留黑边。
+  // 取两者的较小值，盒子正好等于画面本体。
+  width: min(100cqw, calc(100cqh * var(--vr-ratio, 1.7778)));
+  aspect-ratio: var(--vr-aspect, 16 / 9);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.vr-immersive__player,
+.vr-immersive__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  background: #000;
+}
+
+// YouTube 走官方 IFrame API：给的 div 会被它原地换成 iframe，
+// 形状 / 尺寸由上面那条 .vr-immersive__frame 统一管。
+
+// 弹幕层：只盖画面，不盖黑边；节点长相统一在这里
+.vr-immersive__danmaku {
+  position: absolute;
+  transform: translateZ(0);
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+
+  .danmaku-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+}
+
+// 右侧竖排互动栏：LightSNS 实测「贴右边 8px、底部 35px、间距 18px、图标 35px、文字 12px」
+.vr-immersive__actions {
+  position: absolute;
+
+  // 右边距照 LightSNS 手机端：right: 8px（图标 28px、数字 12px）。
+  // 整列 pointer-events: none，只有按钮自己吃点击，所以贴到 8px 也不会
+  // 挡住右下角的平台全屏键（那一格落到 iframe 上）。
+  inset-inline-end: 8px;
+
+  // 列本身不吃点击：它比按钮高、按钮之间还有 18px 的空隙，
+  // 原来整列 auto 会把这些空隙一起吞掉，平台控件落在空隙里也点不到。
+  pointer-events: none;
+
+  // 底部信息块（作者/标题/说明/时间/合集条）往上铺。
+  // 原 200，按用户要求整体下移一个按钮的高度（56px）：200 - 56 = 144。
+  // 文字区右内边距 72px 把这一列让出来（文字右沿 318 / 互动栏左沿 331），
+  // 所以两者只是上下有交集，横向永远分开，不会叠字。
+  // 列底再抬高 24px：YouTube 的控制条在画面下沿，全屏键贴最右下，
+  // 原来列底正好压着它那一行，抬起来之后那颗键整块回到 iframe。
+  bottom: 168px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+// 弹幕面板占了下半屏，动作栏会从中间被切断：整列向右滑出淡出，
+// 入口改由面板顶栏承接（照设计稿的避让方案）。
+.vr-immersive.is-dm-open .vr-immersive__actions {
+  opacity: 0;
+  transform: translateX(16px);
+  pointer-events: none;
+}
+
+// 底部作者/标题/合集条同样会被面板盖住，一并收起
+.vr-immersive.is-dm-open .vr-immersive__bottom {
+  opacity: 0;
+  pointer-events: none;
+}
+
+// 只有真正能点的元素才吃点击
+.vr-immersive__actions > * {
+  pointer-events: auto;
+}
+
+.vr-immersive__avatar-wrap {
+  position: relative;
+  margin-bottom: 6px;
+}
+
+.vr-immersive__avatar {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #fff;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.vr-immersive__follow {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vr-accent);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+
+  &.is-on {
+    background: rgb(255 255 255 / 22%);
+  }
+}
+
+.vr-immersive__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--vr-ink);
+  cursor: pointer;
+  padding: 0;
+
+  .d-icon {
+    font-size: 30px;
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 35%));
+  }
+
+  span {
+    font-size: 12px;
+    color: rgb(255 255 255 / 90%);
+  }
+
+  &.is-on {
+    color: var(--vr-accent);
+
+    span {
+      color: var(--vr-accent);
+    }
+  }
+}
+
+// 底部信息区：整屏宽渐变，右侧内边距让开互动栏
+.vr-immersive__bottom {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+
+  // 有合集时底部还会多一条合集入口（高约 47 + 上间距 10），
+  // 原来 20px 底距会被它压住，这里抬到 32px，并把渐变一起抬高。
+  // 再抬一点：合集条下沿原来只离屏底 32px，容易被手机底部手势条压住
+  padding: 60px 72px 48px 16px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 50%));
+
+  // 整条渐变铺满整屏宽，但不能挡住右列互动按钮：整块不吃点击，只把可点的子元素放出来
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+
+  a,
+  button {
+    pointer-events: auto;
+  }
+}
+
+.vr-immersive__author {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--vr-ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.vr-immersive__title {
+  // 标题是按钮（点开详情）：清掉按钮的边框、底色和内边距，看着仍是文字
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-family: inherit;
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+
+  &.is-expanded {
+    -webkit-line-clamp: initial;
+  }
+}
+
+.vr-immersive__desc {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 85%);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.vr-immersive__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: var(--vr-ink-soft);
+}
+
+// 合集入口条：LightSNS 实测「整行、padding 8/12、圆角 6、bg rgb(255 255 255/.15)」
+.vr-immersive__collection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 15%);
+  color: var(--vr-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.vr-immersive__collection-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.vr-immersive__collection-ep {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: rgb(255 255 255 / 70%);
+}
+
+// 底部弹层：弹幕发送面板 / 合集列表，圆角 16、从底部升起
+.vr-immersive__mask {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+  z-index: 20;
+}
+
+// 弹幕面板上方 45% 要保持画面原样（设计稿要求无蒙层），
+// 这里只把它留作「点外面关面板」的命区。
+.vr-immersive__mask.--clear {
+  background: transparent;
+}
+
+.vr-immersive__sheet {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 16px 16px 24px;
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+  background: var(--secondary);
+  color: var(--primary);
+}
+
+// 弹幕列表单独开时的旧容器已经被并进下面的 .vr-immersive__dm-panel，这里不再保留旧样式。
+
+// 弹幕面板：发弹幕在上、弹幕列表在下，整块占屏幕高度 55%，上面 45% 仍露出画面。
+// 不铺遮罩：画面不压暗，收起靠右上角的 X（或再点一次动作栏那颗）。
+.vr-immersive__dm-panel {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+
+  // 不写死 55%：那一版无论几条弹幕都占半屏，只有 2 条时下面 150px 全是空白。
+  // 改成「按内容收缩 + 最高 55%」：内容少时面板矮、露出更多画面，
+  // 内容多时到 55% 封顶，列表自己滚。
+  max-height: 55%;
+  min-height: 0;
+  padding: var(--space-2) var(--space-3) var(--space-4);
+  border-start-start-radius: var(--d-border-radius);
+  border-start-end-radius: var(--d-border-radius);
+
+  // 只有圆角与半透明底色，不加描边：面板与画面之间靠底色差分开，别再多一条框
+  background: rgb(var(--secondary-rgb), 0.94);
+  backdrop-filter: blur(18px);
+  color: var(--primary);
+
+  // 列表本体在视频内页是浮层（绝对定位、520 封顶），搬进面板后要变成
+  // 占满宽度、按内容占高度的一整块，否则会浮在输入框上方压住发送键。
+  // flex-grow 必须是 0：写 1 时它会去吃面板的全部 max-height，
+  // 只有两条弹幕时面板仍是半屏、下面 150px 全白。
+  .dm-list {
+    position: static;
+    flex: 0 1 auto;
+    width: 100%;
+    max-height: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  // 列表滚动区：高度完全跟着内容走（内容少就不占地方），
+  // 内容多时到 40vh 封顶自己滚。
+  // 这里不能再写 flex-grow：面板是 flex column，任何 grow > 0 的元素
+  // 都会被撑到面板的 max-height，结果就是「0 条弹幕也占半屏」。
+  .dm-list__body {
+    flex: 0 0 auto;
+    min-height: 0;
+    max-height: 40vh;
+  }
+
+  // 表头与每一行是两个独立 grid，auto 列会各算各的宽度 → 列对不齐。
+  // 用同一套 em 值（跟字号档位一起缩放），发送时间要给足 7.4em（12.7px 字号下 94px）。
+  .dm-list__head,
+  .dm-list__row {
+    // display 也要在这里再说一次：视频内页那份规则在窄屏会把行还原成块级
+    display: grid;
+
+    // 同视频内页：表头与行字号不同，列宽只能用 rem，用 em 会各算各的
+    grid-template-columns: 2.35rem minmax(0, 1fr) 3.6rem 6.4rem 1.5rem;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  // 窄屏面板只有 390 宽：发送时间那列按桌面宽度会把弹幕内容挤到只剩 97px，
+  // 换成跟视频内页窄屏同一套（发送者 3.8rem / 发送时间 5.2rem）。
+  // 窄屏（面板 390 宽）：原来给发送者 3.8rem、发送时间 5.2rem，
+  // 5.2rem 装不下「2026-11-26 02:32」（需要约 94px），日期被截成「2026-11-2…」；
+  // 同时弹幕内容只剩 97px。重排为：时间 2.4rem / 内容 1fr / 发送者 3.2rem /
+  // 发送时间 6rem / 动作 1.4rem，把宽度让给真正要看的两列。
+  // 发送时间在窄屏只显示「月-日 时:分」，省 3 个字符。
+  @media (width <= 47.999rem) {
+    .dm-list__head,
+    .dm-list__row {
+      // 四列按真实内容重算（面板内容区 366，减去 8px 内边距与 8px 间距）：
+      //   时间   2.2rem (35px)  「0:00」约 28px 够
+      //   发送者 3.6rem (58px)  「devadmin」约 56px 刚好
+      //   时间戳 4.6rem (74px)  「11-26 02:32」约 72px 刚好
+      //   动作   1.2rem (19px)
+      // 固定列从 211 收到 186，弹幕内容列从 115 涨到 140（约 10 个中文字）。
+      grid-template-columns: 2.2rem minmax(0, 1fr) 3.6rem 4.6rem 1.2rem;
+      gap: 2px;
+      padding-inline: var(--space-1);
+    }
+
+    .dm-list__sent {
+      font-size: var(--font-down-2);
+    }
+  }
+
+  // 时间 / 弹幕内容 / 发送者都可点（跟视频内页同一套组件）
+  .dm-list__time,
+  .dm-list__content {
+    cursor: pointer;
+  }
+
+  .dm-list__content {
+    min-width: 0;
+  }
+
+  // 「加载中」那一条不是数据行：它也带着 dm-list__row 的 class，
+  // 不覆盖的话会被塞进网格的第一格（时间列 2rem），字全被压碎。
+  .dm-list__row.dm-list__placeholder {
+    display: block;
+    padding: var(--space-3) var(--space-2);
+    color: var(--primary-medium);
+    font-size: var(--font-down-1);
+    text-align: center;
+  }
+}
+
+.vr-immersive__dm-panel-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.vr-immersive__dm-panel-titles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.vr-immersive__dm-panel-title {
+  font-size: var(--font-0);
+  font-weight: 600;
+}
+
+.vr-immersive__dm-panel-count {
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+  font-variant-numeric: tabular-nums;
+}
+
+// 开关只靠底色与字色区分，不再画环：面板里已经没有任何描边
+.vr-immersive__dm-toggle {
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+  cursor: pointer;
+
+  &.is-on {
+    background: rgb(var(--tertiary-rgb), 0.18);
+    color: var(--tertiary);
+  }
+}
+
+// 顶栏的「定位到当前进度」：图标按钮，与右边那颗关闭键同尺寸同底色。
+// 它原来在列表工具栏里独占一行（36px），搬上来后那一行只在
+// 「有新弹幕 / 加载中 / 出错」时出现，平时是 0 高度。
+.vr-immersive__dm-locate {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-medium);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: rgb(var(--tertiary-rgb), 0.16);
+    color: var(--tertiary);
+  }
+}
+
+.vr-immersive__dm-close {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(var(--primary-rgb), 0.1);
+  color: var(--primary);
+  cursor: pointer;
+}
+
+// 发送区三行（形态 / 颜色 / 输入）在 390 宽面板上吃掉 114px，
+// 列表只剩两行可见。并排试过不行：形态 208px + 颜色 241px 要 449，
+// 而可用只有 358。所以保持竖排，但把每行的空隙压掉：
+// 标签宽度收窄、行高收紧，三行从 114 降到 ~92。
+.vr-immersive__dm-compose {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 8px;
+}
+
+// 圆点缩一档：10 个 22px 的点 + 间距在 390 宽里正好挤满半行，
+// 缩到 18px 才排得开，也不影响点按（手指最小 24px，有外边距补足）。
+.vr-immersive__dm-field .vr-immersive__colors {
+  gap: 3px;
+}
+
+.vr-immersive__dm-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+// 标签定宽 2.6rem：让四个形态按钮和十个色点有固定起点，
+// 两行的左边缘因此对齐；不定宽时「弹幕形态」比「颜色」宽，按钮起点会错开。
+.vr-immersive__dm-label {
+  // 3.4rem：四个字（「弹幕形态」）要 52px 才不折行，2.6rem 只有 42px
+  // 会把标签压成两行，把这一行撑高。
+  flex: 0 0 3.4rem;
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.vr-immersive__dm-field .vr-immersive__styles {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.vr-immersive__dm-field .vr-immersive__colors {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 3px;
+
+  // 右侧留出面板圆角的可视安全区：色点贴到 378 时会被 16px 圆角切掉一块，
+  // 看着像「最后一个点被裁」。给 6px 后最后一个点落在圆角内侧。
+  padding-inline-end: 6px;
+}
+
+// 输入框那行：与视频内页 .kpv__bar 同一个基准——色点贴最左、输入框占中间、发送键在右。
+// 之前为了「输入框正对中线」在左边硬留过一列 3.5rem，结果色点被推进输入框底块里、
+// 也跟上面「弹幕形态 / 颜色」两行的左边线对不上。
+.vr-immersive__dm-panel .vr-immersive__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+
+  &.is-focused {
+    background: rgb(var(--primary-rgb), 0.14);
+  }
+}
+
+// 色点贴条的最左缘，和「弹幕形态」等标签的左边线对齐
+.vr-immersive__input-dot {
+  flex: 0 0 auto;
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+}
+
+.vr-immersive__dm-panel .vr-immersive__input {
+  // 核心给 input[type=text] 带了 margin-bottom: 9px，在 flex 行里会把这个框挺高、
+  // 光标看着往上偏；行高也固定成跟高度一致，光标才会垂直居中。
+  margin: 0;
+  height: 2em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 2em;
+
+  // 同上：核心给 input:focus 的 border-color + outline 造成「框里套框」，
+  // 这里一并写死，聚焦提示由整行 .is-focused 承担。
+  &:focus {
+    border-color: transparent;
+    outline: none;
+  }
+}
+
+// 发送键：跟视频内页同一个形状（横向留出内边距的胶囊），
+// 不能让它被 flex 压窄——压到 28px 宽、圆角 999px 就变成一个圆点了。
+.vr-immersive__dm-panel .vr-immersive__send {
+  flex: 0 0 auto;
+  padding: 0 var(--space-3);
+  height: 2em;
+  border-radius: 999px;
+  font-size: var(--font-down-1);
+  line-height: 2em;
+  white-space: nowrap;
+}
+
+// 合集面板与详情面板同一个高度档：60vh 在 390x844 上是 506px，
+// 加上遮罩几乎看不出后面的画面；46vh 与详情面板一致，画面仍露上半屏。
+.vr-immersive__sheet--list {
+  max-height: 46vh;
+  height: 46vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.vr-immersive__sheet-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+
+  // 顶部把手：一条 36x4 的横杠，告诉用户「这里可以往下拉」。
+  // 用伪元素而不是多一个 DOM 节点：它纯装饰，不参与点击与读屏。
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block-start: -6px;
+    inset-inline-start: 50%;
+    translate: -50% 0;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--primary-low-mid);
+    opacity: 0.7;
+  }
+
+  button {
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    cursor: pointer;
+  }
+}
+
+.vr-immersive__styles,
+.vr-immersive__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.vr-immersive__chip {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-high);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--tertiary);
+    color: var(--secondary);
+  }
+}
+
+// 色点：平时不加描边（一圈细线在深色底上就是脏点），选中时用一圈白色外扩标出来
+.vr-immersive__swatch {
+  // 18px：10 个色点要在 390 宽面板的「颜色」半行里排得开。
+  // 用 em（1.6em ≈ 22px）会挤到换行，把发送区又撑回三行。
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+
+  &.is-active {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+}
+
+.vr-immersive__input-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.vr-immersive__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-0);
+}
+
+.vr-immersive__send {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--d-border-radius);
+  background: var(--tertiary);
+  color: var(--secondary);
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.vr-immersive__episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+// 合集每一集：左边 16:9 小封面，右边标题 + 「第 N 集 · 平台」。
+// 只列纯文字时，一屏四集分不出是哪一支（尤其混着 YouTube 与 B 站）。
+.vr-immersive__episode-row {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-0);
+  text-align: start;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--primary-very-low);
+  }
+
+  &.is-active {
+    background: var(--primary-low);
+  }
+}
+
+.vr-immersive__episode-cover {
+  display: flex;
+  overflow: hidden;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: var(--primary-low);
+  color: var(--primary-medium);
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &.is-empty .d-icon {
+    font-size: var(--font-0);
+  }
+}
+
+.vr-immersive__episode-text {
+  display: flex;
+  overflow: hidden;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vr-immersive__episode-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--primary);
+  font-size: var(--font-down-1);
+  line-height: 1.3;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.vr-immersive__episode-meta {
+  overflow: hidden;
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.vr-immersive__episode-row.is-active .vr-immersive__episode-title {
+  font-weight: 600;
+}
+
+html.video-room-immersive-page,
+body.video-room-immersive-page {
+  overflow: hidden;
+  background: #000;
+}
+
+body.video-room-immersive-page #main-outlet-wrapper {
+  gap: 0;
+}
+
+body.video-room-immersive-page #main-outlet {
+  padding: 0;
+}
+
+html
+  body.video-room-immersive-page
+  #main-outlet-wrapper
+  #main-outlet
+  > .vr-immersive {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+// 编辑器打开时面板让位：把面板连同遮罩压到编辑器层（1100）之下，
+// 否则回复框被面板盖住、看不见也点不到。
+body:has(#reply-control.open) .modal-container:has(.video-room-comments-modal),
+body:has(#reply-control.open)
+  .modal-container:has(.video-room-comments-modal)
+  .video-room-comments-modal,
+body:has(#reply-control.open)
+  .modal-container:has(.video-room-comments-modal)
+  .d-modal__backdrop {
+  z-index: 1049;
+}
+
+// 评论面板：高度交给内容，面板内滚动；卡片按手机宽度排
+.video-room-comments-modal {
+  // 手机上不额外收窄：核心的弹窗容器本身就是满宽，再收 94vw 会右edge 空一条
+  @include viewport.from(sm) {
+    .d-modal__container {
+      max-width: 640px;
+    }
+  }
+}
+
+.video-room-comments-modal__body {
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+
+  // 核心帖子卡片贴边排会顶到屏幕左右沿（手机上看像被裁），给一圈内边距
+  padding: var(--space-2) var(--space-3);
+
+  .vrc__post .topic-body {
+    padding: 10px 8px 10px 0;
+  }
+}
+
+// 弹幕动作菜单（手机）
+.vr-immersive__dm-menu {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 30;
+  width: 240px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgb(28 28 32 / 96%);
+  color: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+
+.vr-immersive__dm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 65%);
+}
+
+.vr-immersive__dm-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vr-immersive__dm-hint {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 60%);
+}
+
+.vr-immersive__dm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vr-immersive__dm-chip {
+  padding: 5px 10px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+
+.vr-immersive__dm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vr-immersive__dm-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    color: var(--danger);
+  }
+}
+
+// 全屏键：整块透明命中区贴画面右下角，盖住 B 站自带那个「全屏」。
+// 平时不画任何图标（视觉上只有 B 站自己那个，跟它的控制条一起自动隐藏），
+// 点到的永远是我们这一层；对同源的舞台容器走系统全屏。
+.vr-immersive__avatar-wrap {
+  position: relative;
+  margin-bottom: 6px;
+}
+
+.vr-immersive__avatar {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #fff;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.vr-immersive__follow {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vr-accent);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+
+  &.is-on {
+    background: rgb(255 255 255 / 22%);
+  }
+}
+
+.vr-immersive__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--vr-ink);
+  cursor: pointer;
+  padding: 0;
+
+  .d-icon {
+    font-size: 30px;
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 35%));
+  }
+
+  span {
+    font-size: 12px;
+    color: rgb(255 255 255 / 90%);
+  }
+
+  &.is-on {
+    color: var(--vr-accent);
+
+    span {
+      color: var(--vr-accent);
+    }
+  }
+}
+
+// 底部信息区：整屏宽渐变，右侧内边距让开互动栏
+.vr-immersive__bottom {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+
+  // 有合集时底部还会多一条合集入口（高约 47 + 上间距 10），
+  // 原来 20px 底距会被它压住，这里抬到 32px，并把渐变一起抬高。
+  // 再抬一点：合集条下沿原来只离屏底 32px，容易被手机底部手势条压住
+  padding: 60px 72px 48px 16px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 50%));
+
+  // 整条渐变铺满整屏宽，但不能挡住右列互动按钮：整块不吃点击，只把可点的子元素放出来
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+
+  a,
+  button {
+    pointer-events: auto;
+  }
+}
+
+.vr-immersive__author {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--vr-ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.vr-immersive__title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+
+  &.is-expanded {
+    -webkit-line-clamp: initial;
+  }
+}
+
+.vr-immersive__desc {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 85%);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.vr-immersive__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: var(--vr-ink-soft);
+}
+
+// 合集入口条：LightSNS 实测「整行、padding 8/12、圆角 6、bg rgb(255 255 255/.15)」
+.vr-immersive__collection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 15%);
+  color: var(--vr-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.vr-immersive__collection-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.vr-immersive__collection-ep {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: rgb(255 255 255 / 70%);
+}
+
+// 底部弹层：弹幕发送面板 / 合集列表，圆角 16、从底部升起
+.vr-immersive__mask {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+  z-index: 20;
+}
+
+// 弹幕面板上方 45% 要保持画面原样（设计稿要求无蒙层），
+// 这里只把它留作「点外面关面板」的命区。
+.vr-immersive__mask.--clear {
+  background: transparent;
+}
+
+.vr-immersive__sheet {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 16px 16px 24px;
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+  background: var(--secondary);
+  color: var(--primary);
+}
+
+// 弹幕列表单独开时的旧容器已经被并进下面的 .vr-immersive__dm-panel，这里不再保留旧样式。
+
+// 弹幕面板：发弹幕在上、弹幕列表在下，整块占屏幕高度 55%，上面 45% 仍露出画面。
+// 不铺遮罩：画面不压暗，收起靠右上角的 X（或再点一次动作栏那颗）。
+.vr-immersive__dm-panel-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.vr-immersive__dm-panel-titles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.vr-immersive__dm-panel-title {
+  font-size: var(--font-0);
+  font-weight: 600;
+}
+
+.vr-immersive__dm-panel-count {
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+  font-variant-numeric: tabular-nums;
+}
+
+// 开关只靠底色与字色区分，不再画环：面板里已经没有任何描边
+.vr-immersive__dm-toggle {
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+  cursor: pointer;
+
+  &.is-on {
+    background: rgb(var(--tertiary-rgb), 0.18);
+    color: var(--tertiary);
+  }
+}
+
+.vr-immersive__dm-close {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(var(--primary-rgb), 0.1);
+  color: var(--primary);
+  cursor: pointer;
+}
+
+
+// 输入框那行：与视频内页 .kpv__bar 同一个基准——色点贴最左、输入框占中间、发送键在右。
+// 之前为了「输入框正对中线」在左边硬留过一列 3.5rem，结果色点被推进输入框底块里、
+// 也跟上面「弹幕形态 / 颜色」两行的左边线对不上。
+.vr-immersive__dm-panel .vr-immersive__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+
+  &.is-focused {
+    background: rgb(var(--primary-rgb), 0.14);
+  }
+}
+
+// 色点贴条的最左缘，和「弹幕形态」等标签的左边线对齐
+.vr-immersive__input-dot {
+  flex: 0 0 auto;
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+}
+
+.vr-immersive__dm-panel .vr-immersive__input {
+  // 核心给 input[type=text] 带了 margin-bottom: 9px，在 flex 行里会把这个框挺高、
+  // 光标看着往上偏；行高也固定成跟高度一致，光标才会垂直居中。
+  margin: 0;
+  height: 2em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 2em;
+
+  // 同上：核心给 input:focus 的 border-color + outline 造成「框里套框」，
+  // 这里一并写死，聚焦提示由整行 .is-focused 承担。
+  &:focus {
+    border-color: transparent;
+    outline: none;
+  }
+}
+
+// 发送键：跟视频内页同一个形状（横向留出内边距的胶囊），
+// 不能让它被 flex 压窄——压到 28px 宽、圆角 999px 就变成一个圆点了。
+.vr-immersive__dm-panel .vr-immersive__send {
+  flex: 0 0 auto;
+  padding: 0 var(--space-3);
+  height: 2em;
+  border-radius: 999px;
+  font-size: var(--font-down-1);
+  line-height: 2em;
+  white-space: nowrap;
+}
+
+.vr-immersive__sheet--list {
+  max-height: 60vh;
+}
+
+.vr-immersive__sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+
+  button {
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    cursor: pointer;
+  }
+}
+
+.vr-immersive__styles,
+.vr-immersive__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.vr-immersive__chip {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-high);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--tertiary);
+    color: var(--secondary);
+  }
+}
+
+.vr-immersive__input-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.vr-immersive__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-0);
+}
+
+.vr-immersive__send {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--d-border-radius);
+  background: var(--tertiary);
+  color: var(--secondary);
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.vr-immersive__episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.vr-immersive__episode-row {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-0);
+  text-align: start;
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--primary-low);
+    font-weight: 600;
+  }
+}
+
+html.video-room-immersive-page,
+body.video-room-immersive-page {
+  overflow: hidden;
+  background: #000;
+}
+
+body.video-room-immersive-page #main-outlet-wrapper {
+  gap: 0;
+}
+
+body.video-room-immersive-page #main-outlet {
+  padding: 0;
+}
+
+html
+  body.video-room-immersive-page
+  #main-outlet-wrapper
+  #main-outlet
+  > .vr-immersive {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+// 编辑器打开时面板让位：把面板连同遮罩压到编辑器层（1100）之下，
+// 否则回复框被面板盖住、看不见也点不到。
+body:has(#reply-control.open) .modal-container:has(.video-room-comments-modal),
+body:has(#reply-control.open)
+  .modal-container:has(.video-room-comments-modal)
+  .video-room-comments-modal,
+body:has(#reply-control.open)
+  .modal-container:has(.video-room-comments-modal)
+  .d-modal__backdrop {
+  z-index: 1049;
+}
+
+// 评论面板：高度交给内容，面板内滚动；卡片按手机宽度排
+.video-room-comments-modal {
+  // 手机上不额外收窄：核心的弹窗容器本身就是满宽，再收 94vw 会右edge 空一条
+  @include viewport.from(sm) {
+    .d-modal__container {
+      max-width: 640px;
+    }
+  }
+}
+
+.video-room-comments-modal__body {
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+
+  // 核心帖子卡片贴边排会顶到屏幕左右沿（手机上看像被裁），给一圈内边距
+  padding: var(--space-2) var(--space-3);
+
+  .vrc__post .topic-body {
+    padding: 10px 8px 10px 0;
+  }
+}
+
+// 弹幕动作菜单（手机）
+.vr-immersive__dm-menu {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 30;
+  width: 240px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgb(28 28 32 / 96%);
+  color: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+
+.vr-immersive__dm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 65%);
+}
+
+.vr-immersive__dm-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vr-immersive__dm-hint {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 60%);
+}
+
+.vr-immersive__dm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vr-immersive__dm-chip {
+  padding: 5px 10px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+
+.vr-immersive__dm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vr-immersive__dm-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    color: var(--danger);
+  }
+}
+
+// 全屏键：整块透明命中区贴画面右下角，盖住 B 站自带那个「全屏」。
+// 平时不画任何图标（视觉上只有 B 站自己那个，跟它的控制条一起自动隐藏），
+// 点到的永远是我们这一层；对同源的舞台容器走系统全屏。
+
+// 手机横过来 = 横向全屏观看：画面独占整屏，文字/互动栏/底部渐变全部让开。
+// 按设备类型判断（html 上的 discourse-touch），不按宽度——横屏也能到 1000+ 宽。
+// 只作用于沉浸页，竖屏与桌面那套一点不动。
+@media (orientation: landscape) {
+  html.discourse-touch body.video-room-immersive-page {
+    .vr-immersive__topbar,
+    .vr-immersive__actions,
+    .vr-immersive__bottom {
+      display: none;
+    }
+  }
+}
+
+// 顶部返回键：左上角一颗（照 LightSNS），不混进右侧动作栏
+.vr-immersive__topbar {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 22;
+  display: flex;
+  gap: var(--space-1);
+  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) 0 0
+    var(--space-3);
+}
+
+.vr-immersive__topbar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 35%);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+// 视频详情面板（点标题弹出）：说明 + 其它视频，照 LightSNS 的「视频详情」
+// 高度压到 46vh：之前 68vh 在 390x844 上是 574px，加遮罩基本把画面全盖住，
+// 用户点开就看不到正在播的东西了。现在最多 388px，画面还露着上半屏。
+.vr-immersive__sheet--detail {
+  // 用 height 而不是 max-height：面板是 flex 容器的绝对定位子项，
+  // 只给 max-height 时内容一多还是会被撑开（实测 390x844 上到了 410px / 49%）。
+  // 固定高度后「更多视频」横向滑动，纵向只滚说明文字，不会再往上长。
+  // 62vh：内容区（标题 + 2 行说明 + 元信息）约 150px，
+  // 剩下放「更多视频」的 2 列网格。44vh 只够一排卡片。
+  // 62% 时上面还留 38% 屏高看画面（390x844 上是 320px）。
+  height: 62vh;
+
+  // 下拉关闭：拖动时跟手（无过渡），松手不到阈值时靠这条弹回去。
+  // 只过渡 transform，不写 all：transition: all 会把 height/padding 一起动画化。
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  // 子项一律不许被压缩。面板是 flex column，内容一多 flex 会按比例
+  // 压扁每个子项，说明文字就被压成 34px（不到两行）、被裁到半行字。
+  // 要的是「高度不够就整块滚动」，不是「把字挤扁」。
+  > * {
+    flex: 0 0 auto;
+  }
+
+
+  // 必须 border-box：面板默认 content-box，height 371 + 上下 padding 40
+  // 算出来是 411px（49%），加上这条才真的是 44%。
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  // 底部抽屉不显示原生滚动条：手机上一条灰色竖条贴在面板右沿很难看。
+  // 内容仍可滚（overscroll-behavior 已经限住惯性），只是不画那条槽。
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+// 面板里的分区标题（「更多视频」一类），小一号、淡化，不用胶囊/边框
+.vr-immersive__detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.vr-immersive__detail-label {
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+}
+
+.vr-immersive__detail-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-up-1);
+  font-weight: 600;
+}
+
+.vr-immersive__detail-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 var(--space-2);
+  color: var(--primary-high);
+  font-size: var(--font-0);
+  line-height: 1.5;
+
+  // 摘要最多两行：三行时加上标题两行 + 头栏 + 元信息，
+  // 内容总高 410px 超过面板 371px，「更多视频」的卡片会被裁掉一半；
+  // 两行后刚好装下，卡片完整看得见。想看完整说明去话题页。
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.vr-immersive__detail-meta {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-down-1);
+  color: var(--primary-medium);
+}
+
+// 更多视频：横向滑动的卡片轨道（LightSNS 就是这个形态）。
+// 竖排文字列表看着像设置项，不像「还有这些可以看」。
+// 「更多视频」：2 列网格，不是横向滑动。
+// 横向滑动一屏只能扫到 1.5 张卡，用户得左右摸；
+// 2 列网格一眼看到 4 张，往下滚就是更多。
+.vr-immersive__detail-rail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-2) 10px;
+}
+
+.vr-immersive__detail-card {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  // 宽度交给网格：2 列时每列自动分到约 172px。
+  // 原来写死 8.5rem（136px），两列只占 272，右边空一大块。
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  text-align: start;
+  cursor: pointer;
+  scroll-snap-align: start;
+
+  &:focus-visible {
+    outline: 2px solid var(--tertiary);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+// 封面 16:9，与列表页同一个比例；没封面时给一块底 + 播放图标
+.vr-immersive__detail-cover {
+  display: flex;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: var(--primary-low);
+  color: var(--primary-medium);
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &.is-empty .d-icon {
+    font-size: var(--font-up-1);
+  }
+}
+
+.vr-immersive__detail-item-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--primary);
+  font-size: var(--font-down-1);
+  line-height: 1.3;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+// 数据没就绪之前：右侧互动栏与底部信息整块不显示，
+// 数据到位后一次性淡入（YouTube shorts 就是这个观感——不会跟着视频先画、再改数字）。
+.vr-immersive__actions.is-loading,
+.vr-immersive__bottom.is-loading,
+.vr-immersive__topbar.is-loading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vr-immersive__actions,
+.vr-immersive__bottom,
+.vr-immersive__topbar {
+  transition: opacity 0.18s ease;
+}
+
+// 编辑器（桌面 z-index 400）要能压在整屏层上面。整屏层平时 1000，
+// 编辑器打开时降到 300，否则点「回复 / 编辑」什么都不会出现。
+body:has(#reply-control.open) .vr-immersive {
+  z-index: 300;
+}

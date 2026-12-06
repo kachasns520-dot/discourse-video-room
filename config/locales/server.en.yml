@@ -1,0 +1,46 @@
+en:
+  site_settings:
+    video_room_enabled: "Enable the video room (full-screen player page and danmaku)."
+    video_room_category: "Category the video room lists topics from."
+    video_room_danmaku_enabled: "Enable danmaku in the video room."
+    video_room_danmaku_categories: "Categories that allow sending danmaku. Empty allows all."
+    video_room_danmaku_max_length: "Maximum characters per danmaku."
+    video_room_danmaku_min_trust_level: "Minimum trust level required to send danmaku."
+    video_room_danmaku_colored_groups: "Groups allowed to send coloured danmaku. Empty means white only."
+    video_room_danmaku_rate_limit: "Maximum danmaku per user per minute."
+    video_room_danmaku_flag_min_trust_level: "Minimum trust level required to report a danmaku. Staff are exempt."
+    video_room_allowed_video_hosts: "Hosts allowed to serve video files from outside this site (exact match on the host name, without protocol, port or path; list each subdomain separately). Leave empty to block all external file videos; files hosted on this site are not affected. Only the entry URL is checked, not the segments inside an HLS playlist."
+  video_room:
+    errors:
+      not_allowed: "You cannot send danmaku in this category."
+      rate_limited: "You are sending too fast, please wait."
+      blocked_word: "That danmaku contains a blocked word."
+      not_allowed_flag: "You cannot report danmaku yet."
+      too_many_flags: "You have reported too many danmaku, please wait."
+      blank: "Danmaku cannot be empty."
+      delete_failed: "Delete failed."
+      self_flag: "You cannot flag your own danmaku."
+      flag_failed: "Flag failed."
+  reviewables:
+    reasons:
+      video_room_danmaku: "A user flagged this danmaku."
+  reviewable_score_types:
+    notify_moderators:
+      video_room_danmaku_pm_title: "A danmaku needs attention"
+      video_room_danmaku_pm_body: "%{link}"
+
+  discourse_video_room:
+    reviewables:
+      actions:
+        agree_and_publish:
+          title: "Agree and publish"
+          description: "This danmaku is waiting for review. Agreeing publishes it to the list."
+        agree_and_delete:
+          title: "Agree and delete"
+          description: "Delete this danmaku. It will not appear in the list."
+        agree_and_restore:
+          title: "Agree and restore"
+        disagree:
+          title: "Disagree"
+        ignore:
+          title: "Ignore"

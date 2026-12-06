@@ -1,0 +1,395 @@
+/* 视频分类列表：三列网格卡片。
+   版式照 kpann video page：卡片 ≈368 / 列间 16 / 行间 36，
+   缩略图 16:9，缩略图到信息区 12，信息区 = 36 头像 + 8 间距 + 文字列。
+
+   作用域只有一条：table.topic-list.topic-list--video-room。
+   那个类由 api-initializers/video-room-cards 按后台设置的分类挂上，
+   别的分类、标签页、搜索结果不会带这个类，样式一条都不会命中。
+
+   ⭐ 布局不靠 table 自己：核心和主题（Horizon 的 .--d-topic-cards 等）
+   会给 tbody 写 display: flex / grid，它们的选择器比单写 table 更具体，
+   写在 table 上的网格会被整个盖掉（实测：tbody 被改成 flex column，
+   23 张卡全挤进第一格，看着就是单列）。
+   所以把网格做在 tbody 上，并且用同等的 .topic-list.topic-list--video-room
+   前缀，不依赖 display: contents 这种会被盖掉的写法。
+   主题给 tbody 的 flex/gap/border 在这里全部重设，不靠 !important。
+
+   字号/字重/颜色一律用核心与主题变量（--title-color、--topic-title-font-weight、
+   --d-topic-list-title-font-size、--font-down-1、--primary-medium）。 */
+
+table.topic-list.topic-list--video-room {
+  display: block;
+  width: 100%;
+}
+
+/* 网格在 tbody 上。auto-fill + minmax：
+   主栏 952（1440 视口）→ 2 列，每张 468，文字区 392，标题能正常两行；
+   三列时每张只剩 307，减去头像后正文只有 231px，标题几个字就换行。
+   行间距 32（卡片无边框，靠间距分块，太小会黏成一片）；列间距 20。 */
+
+table.topic-list.topic-list--video-room > tbody.topic-list-body {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 32px 20px;
+  border: 0;
+
+  // 同一排的卡片拉成等高：单行标题与两行标题的卡底也齐。
+  // 多出来的高度留在卡片里面（元信息吸底），不是留给卡片下面。
+  align-items: stretch;
+}
+
+/* 每一行就是网格里的一格。行本身必须摊平：
+   它里面只有一个 colspan=99 的 td，不摊平的话那格会被行自己的 padding/border 包一层。 */
+
+table.topic-list.topic-list--video-room > tbody.topic-list-body > tr.topic-list-item {
+  display: flex;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 表头不要：卡片自带标题与时间，「话题/回复/浏览量/活动」那行只是噪音。 */
+table.topic-list--video-room thead,
+table.topic-list--video-room .topic-list-header {
+  display: none;
+}
+
+@media (width < 40rem) {
+  table.topic-list.topic-list--video-room > tbody.topic-list-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}
+
+table.topic-list--video-room tr.topic-list-item {
+  display: block;
+  position: relative;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+/* 批量选择框与置顶徽标这类行首格子：留在左上角，不压住卡片。 */
+table.topic-list--video-room tr.topic-list-item .bulk-select,
+table.topic-list--video-room
+  tr.topic-list-item
+  > td:first-child:not(.vr-video-card__cell) {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+}
+
+table.topic-list--video-room td.vr-video-card__cell {
+  display: block;
+  width: 100%;
+
+  // 窄屏时核心给 .topic-list-data 写了 max-width: 300px（原生表格布局用的），
+  // 卡片模式下这行只有一列，必须把宽度还给整行。只在本类下放开。
+  max-width: none;
+  padding: 0;
+  border: 0;
+}
+
+.vr-video-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+
+  // 不加边框、不加底色：视频卡片靠封面本身立足，外面再套一层盒子
+  // 会在列表里切出一格一格的方块，看着碎（Gemini 稿：保持无边框通透感）。
+  // 只用封面上的 8px 圆角 + 1px 内描边把它从普通图片里分出来。
+  color: inherit;
+  text-decoration: none;
+
+  &:hover,
+  &:focus {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--tertiary);
+    outline-offset: 4px;
+    border-radius: 8px;
+  }
+}
+
+.vr-video-card__thumb {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+
+  // 8px 微圆角 + 1px 内描边：白底封面否则会与页面融成一片，看不出是一张卡。
+  border-radius: 8px;
+  background: var(--primary-low);
+  color: var(--primary-medium);
+
+  // 内描边用 box-shadow 而非 border：不占布局宽度，尺寸不会因主题而变。
+  box-shadow: inset 0 0 0 1px rgb(var(--primary-rgb), 0.08);
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+
+    // hover 微放大：100% → 1.035。用 transform 不重排，
+    // 外层 overflow: hidden 保证不溢出圆角。
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+// 没封面的占位：整块底用斜纹渐变做「无信号」质感，中心一枚播放徽章。
+// 不要只放一只孤零零的图标 —— 一片空底看着像裂图。
+.vr-video-card__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px dashed var(--primary-low-mid);
+  border-radius: 50%;
+  color: var(--primary-medium);
+
+  .d-icon {
+    font-size: var(--font-up-1);
+
+    // 视觉居中：三角播放图标重心偏左，往右推一点点
+    margin-inline-start: 2px;
+  }
+}
+
+// hover 才出现的玻璃态播放徽章（只对有封面的卡片出）。
+// 平时 opacity: 0 + 缩小，指上去才冒出来。
+.vr-video-card__play {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.42);
+  color: #fff;
+  opacity: 0;
+  backdrop-filter: blur(2px);
+  transform: scale(0.86);
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+
+  .d-icon {
+    font-size: var(--font-up-1);
+    margin-inline-start: 2px;
+  }
+}
+
+// 整卡 hover / 键盘聚焦：封面微放大 + 徽章淡入 + 标题变色。
+// 不做卡片阴影抬升（Discourse 列表里会跟着主题跳动）。
+.vr-video-card:hover,
+.vr-video-card:focus-visible {
+  .vr-video-card__thumb img {
+    transform: scale(1.035);
+  }
+
+  .vr-video-card__play {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .vr-video-card__title {
+    color: var(--tertiary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vr-video-card__thumb img,
+  .vr-video-card__play {
+    transition: none;
+  }
+
+  .vr-video-card:hover .vr-video-card__thumb img,
+  .vr-video-card:focus-visible .vr-video-card__thumb img {
+    transform: none;
+  }
+}
+
+/* 时长角标：磨砂黑底 + 等宽数字（不变宽，数字不会跳）。
+   hover 时点亮为主题色，跟播放徽章一起形成一个明确的「这是视频」信号。 */
+
+.vr-video-card__duration {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 8px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: var(--font-down-2);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.3;
+  backdrop-filter: blur(2px);
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.vr-video-card:hover .vr-video-card__duration,
+.vr-video-card:focus-visible .vr-video-card__duration {
+  background: var(--tertiary);
+}
+
+.vr-video-card__info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 头像链接：装扮插件在带 data-user-card 的链接上画框（inset: 0）
+   正好和链接一样大、被头像盖住；让链接比头像大一圈，框才露得出来。 */
+
+.vr-video-card__avatar {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  overflow: visible;
+  align-items: center;
+  padding: 3px;
+  border-radius: 50%;
+
+  .avatar {
+    display: block;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+  }
+}
+
+.vr-video-card__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 元信息吸到文字块底部：网格把卡片拉成等高后，多余的空白应该落在
+   标题与元信息之间（视觉上像留白），而不是吊在元信息下面。 */
+
+.vr-video-card__meta {
+  margin-block-start: auto;
+}
+
+.vr-video-card__title {
+  display: -webkit-box;
+  position: relative;
+  overflow: hidden;
+  color: var(--title-color);
+  font-size: var(--d-topic-list-title-font-size);
+  font-weight: var(--topic-title-font-weight);
+  line-height: 1.25;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+
+  // 不设 min-height：单行标题就该只占一行，硬撑两行会在标题下面留空。
+  // 同排卡片高度由网格的 align-items: stretch 拉齐，多出来的空留在卡片底部。
+  transition: color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 未读呼吸点：6px 主题色圆点，行内嵌在标题开头。
+   用 inline-block + 外边距而不是绝对定位：不破坏两行截断的排版基线。 */
+
+.vr-video-card__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--tertiary);
+  vertical-align: middle;
+}
+
+/* 元信息单行：不裁高度（头像框比头像大一圈，裁了就切掉框底），
+   横向溢出交给用户名自己的省略号。 */
+
+.vr-video-card__meta {
+  display: flex;
+  overflow: visible;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+  line-height: 1.4;
+}
+
+.vr-video-card__user {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.vr-video-card__stat {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+
+  .d-icon {
+    color: var(--primary-medium);
+    font-size: var(--font-down-2);
+
+    // 图标统一压到 0.72：数字是主体，图标是修饰，不该抢视线。
+    opacity: 0.72;
+  }
+}
+
+/* 用户名后面加一道分隔，把「谁发的」与「表现如何」两段信息分开 */
+.vr-video-card__user::after {
+  content: "·";
+  margin-inline-start: 6px;
+  color: var(--primary-low-mid);
+}
+
+.vr-video-card__time {
+  overflow: hidden;
+  flex: 0 0 auto;
+  color: var(--primary-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+
+  &:visited {
+    color: var(--primary-medium);
+  }
+
+  &:hover {
+    color: var(--tertiary);
+    text-decoration: none;
+  }
+}
+
+/* 未读只做轻提示，不改结构，也不额外染色（颜色一律跟核心） */
+table.topic-list--video-room tr.topic-list-item.unread .vr-video-card__title {
+  font-weight: 700;
+}
