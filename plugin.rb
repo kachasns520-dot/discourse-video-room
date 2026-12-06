@@ -36,6 +36,8 @@ after_initialize do
   require_relative "lib/video_room/permissions"
   require_relative "app/models/video_room/topic_meta"
   require_relative "lib/video_room/topic_meta_parser"
+  require_relative "lib/video_room/cover_fetcher"
+  require_relative "app/jobs/regular/video_room_fetch_cover"
 
   # 举报进官方审核队列，员工在 /review 里用熟悉的那套界面处理。
   register_reviewable_type ReviewableVideoRoomDanmaku

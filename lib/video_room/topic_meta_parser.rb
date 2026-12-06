@@ -52,6 +52,14 @@ module ::VideoRoom
       end
 
       meta.save! if meta.new_record? || meta.changed?
+
+      # B 站的封面要另外去抓（api / 手机版页面），放后台：
+      # 发帖不该等外部请求，B 站还可能把人挡几秒。
+      # YouTube 的封面地址上面已经算好写进 cover_url，不用再抓。
+      if meta.cover_url.blank? && meta.source_kind == "bilibili"
+        ::Jobs.enqueue(:video_room_fetch_cover, topic_id: topic.id)
+      end
+
       meta
     rescue StandardError => e
       Rails.logger.warn("[video-room] topic meta parse failed for topic #{topic&.id}: #{e.class}: #{e.message}")
