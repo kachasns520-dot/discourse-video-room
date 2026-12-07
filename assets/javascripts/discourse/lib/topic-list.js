@@ -49,7 +49,9 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
 
     return {
       ...base,
-      excerpt: topic.excerpt || "",
+      // 优先读插件给的摘要（保留段落换行）；核心的 topic.excerpt
+      // 会把换行压成空格，长说明在卡片上变成一整坨。
+      excerpt: topic.video_room_excerpt || topic.excerpt || "",
       likes: topic.like_count || 0,
       replies: Math.max(0, (topic.posts_count || 1) - 1),
       createdAt: topic.created_at || null,

@@ -1734,22 +1734,23 @@ body:has(#reply-control.open)
 }
 
 .vr-immersive__detail-desc {
-  display: -webkit-box;
+  // 摘要里段落之间是换行符，要按行显示（white-space: pre-line）。
+  // 所以不能用 -webkit-line-clamp 收起：那套要 -webkit-box，
+  // 而 -webkit-box 不支持 pre-line，换行会整个丢掉。
+  // 收起改成限高：line-height 1.5 × font-0 ≈ 21px，两行就是 3em。
+  max-height: 3em;
   overflow: hidden;
   margin: 0 0 var(--space-2);
   color: var(--primary-high);
   font-size: var(--font-0);
   line-height: 1.5;
+  white-space: pre-line;
 
-  // 默认收两行：「更多视频」得留在首屏里，不然用户滑下去才知道还有别的。
-  // 但不能只截断不给出口（之前就是这样，长说明永远看不全），
-  // 超长时下面会出一个「展开」按钮，点开显示全。
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-
+  // 展开：不限高。父面板是 overflow-y: auto，
+  // 内容比屏高时整块滚，不会把字截掉。
   &.is-expanded {
-    -webkit-line-clamp: unset;
-    display: block;
+    max-height: none;
+    overflow: visible;
   }
 }
 

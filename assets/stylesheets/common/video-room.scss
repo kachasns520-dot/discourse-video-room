@@ -1697,10 +1697,19 @@ html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.o
 // 结果是整帖一个能播的都没有（正式站实测）。
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked iframe.bilibili-onebox,
 // 整段只有一条播放地址的那一行：地址已经在上面的播放器里了，正文不再重复。
-// 整段一起收掉（display: none 不占行高，所以不会留空行）；
-// 段落本身留在 cooked 里，可选中、可复制，只是不在视频页画出来。
+// 整段一起收掉；段落本身留在 cooked 里，可选中、可复制，只是不在视频页画出来。
+//
+// 光 display: none 不够：合集帖是「标题段 / 播放器段」交替排列，
+// 播放器段收掉之后，前后两个标题段之间还留着它们各一份的 margin，
+// 看着就是每行标题之间空一格。所以紧接着的一条把相邻标题的
+// 上边距也去掉，让标题行贴着排。
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked > p.kpv-source-line {
   display: none;
+}
+
+// 收掉播放器段后，紧跟在它后面的那段不再要额外的上边距
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked > p.kpv-source-line + p {
+  margin-top: 0;
 }
 
 // 编辑器（桌面 z-index 400）要能压在整屏层上面。整屏层平时 1000，

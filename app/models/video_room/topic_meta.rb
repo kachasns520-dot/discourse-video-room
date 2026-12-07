@@ -54,5 +54,43 @@ module ::VideoRoom
         }
       end
     end
+
+    # 给前端用的摘要：保留段落，不压成一行。
+    #
+    # 核心的 topic.excerpt 会把 \n 换成空格（TopicView#excerpt 里那句
+    # gsub(/\n/, " ")），长说明在卡片上就变成一整坨没有分段的文字。
+    # 这里从首楼 cooked 取：段落之间留换行，去掉视频节点与标签。
+    def self.excerpt_for(topic_id, limit: 600)
+      cooked =
+        DB.query_single(
+          "SELECT p.cooked FROM posts p WHERE p.topic_id = ? AND p.post_number = 1 LIMIT 1",
+          topic_id,
+        ).first
+      return nil if cooked.blank?
+
+      plain_excerpt(cooked, limit: limit)
+    end
+
+    def self.plain_excerpt(cooked, limit: 600)
+      text = cooked.to_s.dup
+      # 视频节点整块去掉：它们的地址不是给人读的
+      text.gsub!(%r{<div[^>]*video-placeholder-container.*?</div>}m, "")
+      text.gsub!(%r{<iframe.*?</iframe>}m, "")
+      text.gsub!(%r{<video.*?</video>}m, "")
+      # 段落边界换成真换行，浏览器才能按行显示
+      text.gsub!(%r{</p>\s*<p[^>]*>}i, "\n")
+      text.gsub!(/<br\s*\/?>/i, "\n")
+      text.gsub!(%r{</(?:div|li|h[1-6])>}i, "\n")
+      # 剩下的标签全部去掉，压缩连续空白但保留换行
+      text.gsub!(/<[^>]+>/, "")
+      text =
+        CGI.unescapeHTML(text)
+          .gsub(/[ \t]+/, " ")
+          .gsub(/ *\n */, "\n")
+          .gsub(/\n{3,}/, "\n\n")
+          .strip
+      text = text[0, limit].to_s if limit.to_i.positive?
+      text.presence
+    end
   end
 end

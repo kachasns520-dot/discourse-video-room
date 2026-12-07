@@ -185,6 +185,21 @@ export default class VideoRoomTopicPlayer extends Component {
   }
 
   get videos() {
+    // 服务端按集整理好的那份带标题与封面（B 站 iframe 自己不带这两样）。
+    // 有就用它，没有才退回正文解析：这样老帖子和新帖子都能显示。
+    const fromServer = this.topic?.video_room_episodes;
+    if (Array.isArray(fromServer) && fromServer.length > 0) {
+      return fromServer.map((ep) => ({
+        kind: ep.kind,
+        videoId: ep.video_id,
+        title: ep.title,
+        cover: ep.cover,
+        duration: ep.duration_seconds,
+        embed: this.#embedFor(ep),
+        src: null,
+      }));
+    }
+
     if (!this.cooked) {
       return [];
     }
@@ -797,6 +812,21 @@ export default class VideoRoomTopicPlayer extends Component {
    * 换播放器只在这一处：先拆掉旧的，再装新的。
    * 漂移的 100ms 计时器读的是适配层的统一接口，组件不再自己判断是哪种源。
    */
+  // 每一集的播放地址：YouTube 走官方 embed（要 enablejsapi 才能读进度），
+  // B 站走自己的 player.html。
+  #embedFor(ep) {
+    if (ep.kind === "youtube" && ep.video_id) {
+      return `https://www.youtube-nocookie.com/embed/${ep.video_id}?rel=0&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+    }
+    if (ep.kind === "bilibili" && ep.video_id) {
+      const param = ep.video_id.startsWith("av")
+        ? `aid=${ep.video_id.slice(2)}`
+        : `bvid=${ep.video_id}`;
+      return `https://player.bilibili.com/player.html?${param}&high_quality=1&autoplay=0`;
+    }
+    return null;
+  }
+
   #mountPlayer(build) {
     this.#teardownPlayer();
     const player = build();

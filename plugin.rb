@@ -36,6 +36,8 @@ after_initialize do
   require_relative "lib/video_room/permissions"
   require_relative "app/models/video_room/topic_meta"
   require_relative "lib/video_room/topic_meta_parser"
+  require_relative "app/models/video_room/episode"
+  require_relative "lib/video_room/episode_sync"
   require_relative "lib/video_room/cover_fetcher"
   require_relative "app/jobs/regular/video_room_fetch_cover"
 
@@ -54,6 +56,22 @@ after_initialize do
 
   add_to_serializer(:topic_view, :video_room_meta) do
     ::VideoRoom::TopicMeta.payload_for(object.topic.id)
+  end
+
+  # 摘要：核心的 topic.excerpt 会把换行压成空格（TopicView#excerpt 里
+  # gsub(/\n/, " ")），沉浸式那张卡上就变成一整坨没有分段的文字。
+  # 这里给一份保留段落结构的纯文本：按 </p> 断行，去标签、还原实体。
+  add_to_serializer(:topic_list_item, :video_room_excerpt) do
+    ::VideoRoom::TopicMeta.excerpt_for(object.id)
+  end
+
+  add_to_serializer(:topic_view, :video_room_excerpt) do
+    ::VideoRoom::TopicMeta.excerpt_for(object.topic.id)
+  end
+
+  # 每一集的标题与封面（B 站 iframe 自己不带这两样，只能服务端补）。
+  add_to_serializer(:topic_view, :video_room_episodes) do
+    ::VideoRoom::Episode.payloads_for(object.topic.id)
   end
 
   # 用户被彻底删除时，把他在弹幕里留下的内容一起软删。
@@ -127,5 +145,6 @@ after_initialize do
     next if post.post_number != 1
 
     ::VideoRoom::TopicMetaParser.sync!(topic, doc.to_html)
+    ::VideoRoom::EpisodeSync.sync!(topic, doc.to_html)
   end
 end

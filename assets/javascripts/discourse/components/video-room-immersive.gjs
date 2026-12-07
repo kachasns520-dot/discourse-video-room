@@ -508,7 +508,13 @@ export default class VideoRoomImmersive extends Component {
     if (!raw || !raw.trim()) {
       return null;
     }
-    return trustHTML(raw);
+    // 摘要是纯文本（段落之间是 \n），先转义再按 HTML 渲染，
+    // 否则帖子里出现 < > 会被当成标签吃掉。
+    const escaped = raw
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    return trustHTML(escaped);
   }
 
   get otherSlides() {
