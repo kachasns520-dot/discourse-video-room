@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+# 运维用的回填任务。
+#
+# 为什么要走 rake 而不是 rails runner：
+#   这个站是 production 容器，rails runner 起不来（库名来自 application.rb 的 monkey patch，
+#   config/database.yml 里没有 production 段）。rake 走的是同一套环境，能正常连库。
+#
+#   rake video_room:sync_episodes   重解析视频分类里每一帖的分集标题 / 封面
+#   rake video_room:fetch_covers    把还缺的 B 站封面抓回来
+#
+# 两个都不改正文，只写 video_room_episodes。可重复跑。
+namespace :video_room do
+  def video_room_category_ids
+    [
+      SiteSetting.video_room_category.to_s,
+      SiteSetting.video_room_danmaku_categories.to_s,
+    ]
+      .flat_map { |value| value.to_s.split("|") }
+      .reject(&:blank?)
+      .map(&:to_i)
+  end
+
+  desc "重解析视频分类里每一帖的分集标题与封面"
+  task sync_episodes: :environment do
+    configured = video_room_category_ids
+    abort "没有配置视频分类（video_room_category）" if configured.empty?
+
+    child_ids = Category.where(parent_category_id: configured).pluck(:id)
+    category_ids = (configured + child_ids).uniq
+    topic_ids = Topic.where(category_id: category_ids).pluck(:id)
+
+    puts "类别 #{category_ids.inspect}，帖子 #{topic_ids.size} 个"
+
+    changed = 0
+    topic_ids.each do |tid|
+      topic = Topic.find_by(id: tid)
+      next if topic.nil?
+
+      cooked = Post.where(topic_id: tid, post_number: 1).pick(:cooked)
+      next if cooked.blank?
+
+      before = VideoRoom::Episode.where(topic_id: tid).pluck(:position, :title).to_h
+      VideoRoom::EpisodeSync.sync!(topic, cooked)
+      after = VideoRoom::Episode.where(topic_id: tid).pluck(:position, :title).to_h
+
+      gained = after.count { |pos, title| title.present? && before[pos].blank? }
+      next if gained.zero?
+
+      changed += 1
+      puts "  帖子 #{tid}：补上 #{gained} 个标题"
+    end
+
+    puts "有改进的帖子：#{changed} 个"
+    puts "仍无标题：#{VideoRoom::Episode.where(title: [nil, ""]).count} 条"
+  end
+
+  desc "抓回还缺的 B 站封面（每次最多 80 条）"
+  task fetch_covers: :environment do
+    missing =
+      VideoRoom::Episode
+        .where(kind: "bilibili")
+        .where(cover_url: [nil, ""])
+        .limit(80)
+    puts "缺封面 #{missing.count} 条"
+
+    got = 0
+    missing.each do |episode|
+      cover = VideoRoom::CoverFetcher.fetch_for_video!(
+        kind: episode.kind,
+        video_id: episode.video_id,
+      )
+      next if cover.blank?
+
+      VideoRoom::EpisodeSync.apply_cover!(
+        topic_id: episode.topic_id,
+        video_id: episode.video_id,
+        cover_url: cover,
+      )
+      got += 1
+      puts "  #{episode.video_id} -> #{cover}"
+    end
+
+    puts "抓到 #{got} 张"
+    puts "仍缺 #{VideoRoom::Episode.where(kind: "bilibili").where(cover_url: [nil, ""]).count} 条"
+  end
+end

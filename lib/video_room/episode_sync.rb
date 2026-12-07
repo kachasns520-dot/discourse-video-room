@@ -39,7 +39,9 @@ module ::VideoRoom
     def self.apply_cover!(topic_id:, video_id:, cover_url:)
       return if topic_id.blank? || video_id.blank? || cover_url.blank?
 
-      where(topic_id: topic_id, video_id: video_id).where(
+      # 这里必须写全 ::VideoRoom::Episode：apply_cover! 是普通类方法，
+      # 裸写 where 在 ActiveRecord 子类里才有，在这个类里会 NoMethodError。
+      ::VideoRoom::Episode.where(topic_id: topic_id, video_id: video_id).where(
         cover_url: [nil, ""],
       ).update_all(cover_url: cover_url, updated_at: Time.zone.now)
     end

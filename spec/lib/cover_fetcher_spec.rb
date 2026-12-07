@@ -58,4 +58,49 @@ RSpec.describe VideoRoom::CoverFetcher do
       expect(fetcher.send(:bilibili_pic, meta.source_url)).to eq("https://i0.hdslb.com/x.jpg")
     end
   end
+
+  describe ".fetch_for_video!" do
+    # 回归：这个方法以前根本不存在，后台任务每次 NoMethodError，
+    # 封面只能靠人手动补。名字改了就会被这条挡住。
+    it "方法存在，且给了 B 站地址时去接口拿封面" do
+      expect(described_class).to respond_to(:fetch_for_video!)
+
+      fetcher = described_class.new(nil)
+      allow(described_class).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:bilibili_pic).and_return("https://i0.hdslb.com/bfs/a.jpg")
+      allow(fetcher).to receive(:upload).and_return("/uploads/default/original/2X/aa/a.jpg")
+
+      result =
+        described_class.fetch_for_video!(
+          kind: "bilibili",
+          video_id: "https://player.bilibili.com/player.html?bvid=BV13jC3z5EL9&page=1",
+        )
+
+      expect(result).to eq("/uploads/default/original/2X/aa/a.jpg")
+      expect(fetcher).to have_received(:bilibili_pic).with(
+        "https://player.bilibili.com/player.html?bvid=BV13jC3z5EL9&page=1",
+      )
+    end
+
+    it "本站上传的视频（file）没有外部封面，返回 nil 而不是报错" do
+      expect(
+        described_class.fetch_for_video!(kind: "file", video_id: "/uploads/x.mp4"),
+      ).to be_nil
+    end
+
+    # 回归：B 站图片 CDN 带 Referer 返回 403，下载这一步必须不带。
+    it "下载图片时不发 Referer" do
+      fetcher = described_class.new(nil)
+      captured = nil
+      allow(fetcher).to receive(:request) do |_url, options|
+        captured = options
+        Net::HTTPOK.new("1.1", "200", "OK")
+      end
+      allow_any_instance_of(Net::HTTPOK).to receive(:body).and_return("x" * 2048)
+
+      fetcher.send(:http_get_binary, "https://i0.hdslb.com/bfs/a.jpg")
+
+      expect(captured[:referer]).to be_nil
+    end
+  end
 end

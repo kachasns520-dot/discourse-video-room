@@ -30,6 +30,15 @@ module ::VideoRoom
       new(meta).fetch!
     end
 
+    # 按「哪一集」抓封面。
+    #
+    # 和 fetch! 的区别是不能复用 TopicMeta：
+    # 一份合集里每一集是不同视频，封面各不相同，
+    # 只抓帖子级那一张会让整排封面长得一样。
+    def self.fetch_for_video!(kind:, video_id:)
+      new(nil).fetch_for!(kind: kind, video_id: video_id)
+    end
+
     def initialize(meta = nil)
       @meta = meta
     end
@@ -54,7 +63,34 @@ module ::VideoRoom
       local
     end
 
+    # 单独一集的封面。file（本站上传的视频）没有外部封面可取，返回 nil。
+    def fetch_for!(kind:, video_id:)
+      pic_url =
+        case kind.to_s
+        when "bilibili"
+          bilibili_pic(video_id)
+        when "youtube"
+          youtube_pic(video_id)
+        end
+      return nil if pic_url.blank?
+
+      upload(pic_url, key: episode_key(kind: kind, video_id: video_id))
+    end
+
     private
+
+    # 文件名用视频号，不把整条地址塞进文件名（地址里带 & 和 ? 会被滤成乱码）。
+    def episode_key(kind:, video_id:)
+      source = video_id.to_s
+      case kind.to_s
+      when "bilibili"
+        source[/(BV[0-9A-Za-z]{10})/, 1] || source[%r{/video/av(\d+)}i, 1] || source
+      when "youtube"
+        source[/[?&]v=([\w-]{6,})/, 1] || source[%r{/([\w-]{6,})\z}, 1] || source
+      else
+        source
+      end
+    end
 
     def bilibili_pic(source_url)
       bvid = source_url.to_s[/(BV[0-9A-Za-z]{10})/, 1]
@@ -135,11 +171,20 @@ module ::VideoRoom
     end
 
     def http_get_binary(url)
-      res = request(url, ua: MOBILE_UA, referer: BILIBILI_REFERER)
+      # 图片 CDN 和 API 的防盗链规则相反，这里必须分开：
+      #
+      # i*.hdslb.com 的实测结果是「不带 Referer 返回 200，带 Referer 返回 403」，
+      # 而浏览器请求 <img> 一定会带 Referer —— 这也正是封面只能下载成本站
+      # uploads、不能直接引用外链的原因。
+      #
+      # 所以下载图片这一步一个 Referer 都不能带：带上就被 403，
+      # 之前封面一直补不上、只能人工跑一遍脚本，根因就是这里。
+      res = request(url, ua: MOBILE_UA, referer: nil)
       return nil unless res.is_a?(Net::HTTPSuccess)
 
       body = res.body.to_s
       return nil if body.bytesize > MAX_BYTES
+      return nil if body.bytesize < 1024
 
       body
     rescue StandardError
