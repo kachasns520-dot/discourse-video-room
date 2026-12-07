@@ -25,8 +25,13 @@ module ::VideoRoom
     #
     # 只有 B 站要抓：YouTube 的 hqdefault 是固定地址（解析时就写好），
     # 站内视频的 poster 就在正文里。已经有地址的一律不重抓。
+    # 抓得到封面的平台都要算。以前只认 bilibili，
+    # YouTube 合集（封面走 i.ytimg.com）永远不会被判为「缺」，
+    # 于是整份合集一直没有封面。
+    COVER_KINDS = %w[bilibili youtube].freeze
+
     def cover_missing?
-      return false unless kind == "bilibili"
+      return false unless COVER_KINDS.include?(kind)
       return false if video_id.blank?
 
       cover_url.blank? || !cover_file_present?

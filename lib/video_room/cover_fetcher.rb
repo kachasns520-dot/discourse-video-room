@@ -93,8 +93,11 @@ module ::VideoRoom
     end
 
     def bilibili_pic(source_url)
-      bvid = source_url.to_s[/(BV[0-9A-Za-z]{10})/, 1]
-      av = source_url.to_s[%r{/video/av(\d+)}i, 1]
+      source = source_url.to_s
+      bvid = source[/(BV[0-9A-Za-z]{10})/, 1]
+      # 有些老数据只存了后 10 位（少了 BV 前缀），补回来再查
+      bvid ||= "BV#{source}" if source.match?(/\A[0-9A-Za-z]{10}\z/)
+      av = source[%r{/video/av(\d+)}i, 1]
 
       from_api(bvid: bvid, av: av) || from_mobile_page(bvid)
     end
