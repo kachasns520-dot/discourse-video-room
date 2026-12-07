@@ -503,8 +503,7 @@ export default class VideoRoomImmersive extends Component {
     // 浏览器返回：落回「当前这一支」的帖子内页，而不是进来之前那一页。
     this.popHandler = () => {
       this.removePopHandler();
-      const path = this.topicPath;
-      this.router.transitionTo(path || "discovery");
+      this.leaveToTopic();
     };
     window.addEventListener("popstate", this.popHandler);
     // 先垫一条同地址的历史，这样按返回一定能被我们接住。
@@ -792,7 +791,7 @@ export default class VideoRoomImmersive extends Component {
     this.videoElement = null;
     this.youtubeHostElement = null;
     this.#mountPlayer(() =>
-      createPlayer(this.currentVideo, { iframe: element })
+      this.#playerFor(this.currentVideo, { iframe: element })
     );
   }
 
@@ -813,7 +812,7 @@ export default class VideoRoomImmersive extends Component {
     element.addEventListener("loadedmetadata", apply);
     apply();
     this.#mountPlayer(() =>
-      createPlayer(this.currentVideo, { videoElement: element })
+      this.#playerFor(this.currentVideo, { videoElement: element })
     );
   }
 
@@ -825,7 +824,7 @@ export default class VideoRoomImmersive extends Component {
     this.videoElement = null;
     this.#syncAspect();
     this.#mountPlayer(() =>
-      createPlayer(this.currentVideo, { youtubeHost: element })
+      this.#playerFor(this.currentVideo, { youtubeHost: element })
     );
     this.#refineYoutubeAspect();
   }
@@ -1129,13 +1128,38 @@ export default class VideoRoomImmersive extends Component {
   @action
   goBack(event) {
     event?.stopPropagation?.();
+    this.leaveToTopic();
+  }
+
+  // 退出沉浸页：用 replaceWith 而不是 transitionTo。
+  //
+  // 目标地址是「当前这一屏」对应的帖子内页（滑到第几个视频就回第几个）。
+  // 用 replace 是因为沉浸页那条历史本来就该被这条内页顶掉：
+  // 顶掉之后，从内页再按返回才会落到分类列表，而不是又弹回沉浸页。
+  leaveToTopic() {
     const path = this.topicPath;
-    if (path) {
-      this.router.transitionTo(path);
+    this.router.replaceWith(path || "discovery");
+  }
+
+  // 一集播完，自动接同一合集里的下一集。
+  //
+  // 只在同一合集内部往后走：
+  //   · 最后一集停住，不绕回第一集，也不跳到下一个帖子
+  //   · B 站读不到「播完」（跨域 iframe），那边天然不会触发
+  //   · 从外面刚进来时不会自己去播，只有播完才接力
+  @action
+  async playNextInCollection() {
+    const next = this.slideVideoIndex + 1;
+    if (next >= this.videos.length) {
       return;
     }
-    this.router.transitionTo("discovery");
+    if (this.currentVideo?.kind === "bilibili") {
+      return;
+    }
+    await this.switchVideo(next);
+    this.#playWhenReady();
   }
+
 
   @action
   togglePlay(event) {
@@ -1488,7 +1512,7 @@ export default class VideoRoomImmersive extends Component {
     if (video.kind === "youtube") {
       if (this.youtubeHostElement) {
         this.#mountPlayer(() =>
-          createPlayer(video, { youtubeHost: this.youtubeHostElement })
+          this.#playerFor(video, { youtubeHost: this.youtubeHostElement })
         );
         this.#refineYoutubeAspect();
       } else {
@@ -1500,7 +1524,7 @@ export default class VideoRoomImmersive extends Component {
     // B 站等跨域源走 iframe
     if (video.embed) {
       if (this.frame) {
-        this.#mountPlayer(() => createPlayer(video, { iframe: this.frame }));
+        this.#mountPlayer(() => this.#playerFor(video, { iframe: this.frame }));
       } else {
         this.#teardownPlayer();
       }
@@ -1510,11 +1534,22 @@ export default class VideoRoomImmersive extends Component {
     // 站内文件
     if (this.videoElement) {
       this.#mountPlayer(() =>
-        createPlayer(video, { videoElement: this.videoElement })
+        this.#playerFor(video, { videoElement: this.videoElement })
       );
     } else {
       this.#teardownPlayer();
     }
+  }
+
+  // 建播放器只从这里走：把「一集播完接下一集」统一挂上。
+  //
+  // 之前换集会走 #remountPlayer，那条分支自己 new 播放器、
+  // 没有这个回调，于是自动续播只在首屏有效、一换集就失灵。
+  #playerFor(video, elements) {
+    return createPlayer(video, {
+      ...elements,
+      onEnded: () => this.playNextInCollection(),
+    });
   }
 
   /** 换播放器只在这一处：先拆旧的再装新的，组件不再判断是哪种源。 */
@@ -1531,6 +1566,23 @@ export default class VideoRoomImmersive extends Component {
   #teardownPlayer() {
     this.player?.destroy?.();
     this.player = null;
+  }
+
+  // YouTube 的播放器要等 IFrame API 建好才收命令，站内视频要等 metadata，
+  // 所以这里等它就绪再播，而不是挂上就立刻 play。
+  #playWhenReady(attempt = 0) {
+    const player = this.player;
+    if (!player) {
+      return;
+    }
+    if (player.ready) {
+      player.play?.();
+      return;
+    }
+    if (attempt > 30) {
+      return;
+    }
+    setTimeout(() => this.#playWhenReady(attempt + 1), 100);
   }
 
   // /t/<id>.json → { detail, firstPost, videos }

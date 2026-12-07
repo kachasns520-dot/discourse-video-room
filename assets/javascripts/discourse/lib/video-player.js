@@ -31,10 +31,15 @@ function isHlsSource(src) {
 
 /** 站内 <video>，含站内上传与 m3u8。 */
 export class FilePlayer {
-  constructor(video) {
+  constructor(video, { onEnded } = {}) {
     this.video = video;
     this.kind = "file";
     this.seekable = true;
+    // 一集播完的回调。站内 <video> 自己会发 ended，直接挂上就行。
+    this.endedHandler = onEnded ? () => onEnded() : null;
+    if (this.endedHandler) {
+      video?.addEventListener?.("ended", this.endedHandler);
+    }
     this.hls = null;
     // 核心白名单只放行 source[src]，地址常在子节点里。
     this.src =
@@ -87,6 +92,10 @@ export class FilePlayer {
   }
 
   destroy() {
+    if (this.video && this.endedHandler) {
+      this.video.removeEventListener?.("ended", this.endedHandler);
+    }
+    this.endedHandler = null;
     this.hls?.destroy?.();
     this.hls = null;
     this.video = null;
@@ -108,10 +117,17 @@ export class FilePlayer {
 
 /** YouTube：官方 IFrame API，能读进度。 */
 export class YouTubePlayer {
-  constructor(host, embed) {
+  constructor(host, embed, { onEnded } = {}) {
     this.kind = "youtube";
     this.seekable = true;
-    this.player = new YoutubePlayer(host, youtubeIdFromEmbed(embed));
+    // 官方 IFrame API 的 onStateChange：0 = ended
+    this.player = new YoutubePlayer(host, youtubeIdFromEmbed(embed), {
+      onStateChange: (state) => {
+        if (state === 0) {
+          onEnded?.();
+        }
+      },
+    });
   }
 
   get ready() {
@@ -215,16 +231,18 @@ export class BilibiliPlayer {
  * @param {{videoElement?:HTMLVideoElement, youtubeHost?:HTMLElement, iframe?:HTMLIFrameElement}} elements
  */
 export function createPlayer(video, elements) {
+  const onEnded = elements?.onEnded;
   switch (video?.kind) {
     case "bilibili":
+      // B 站跨域 iframe 读不到播完事件，这条回调对它没有意义
       return elements.iframe ? new BilibiliPlayer(elements.iframe) : null;
     case "youtube":
       return elements.youtubeHost
-        ? new YouTubePlayer(elements.youtubeHost, video.embed)
+        ? new YouTubePlayer(elements.youtubeHost, video.embed, { onEnded })
         : null;
     default:
       return elements.videoElement
-        ? new FilePlayer(elements.videoElement)
+        ? new FilePlayer(elements.videoElement, { onEnded })
         : null;
   }
 }

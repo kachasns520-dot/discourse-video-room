@@ -8,6 +8,7 @@ import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
 import { modifier } from "ember-modifier";
+import Category from "discourse/models/category";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
@@ -335,6 +336,40 @@ export default class VideoRoomTopicPlayer extends Component {
     return `background-color: ${this.color};`;
   }
 
+  get categoryListPath() {
+    const id = Number(this.siteSettings.video_room_category);
+    const category = Category.findById(id);
+    return category
+      ? `/c/${Category.slugFor(category)}/${category.id}`
+      : `/c/${id}`;
+  }
+
+  // 从视频内页按返回，一律回到视频分类的列表页。
+  //
+  // 为什么需要这条：沉浸页里滑到第 N 个视频再返回，落的是第 N 个视频的内页；
+  // 那条内页在历史里可能夹在别的地方，直接让浏览器返回会弹回沉浸页或别的页面。
+  // 这里先垫一条同地址历史把「返回」接住，再 replace 到分类列表，
+  // 用户按一次就到列表，中间不会闪一下沉浸页。
+  installBackGuard() {
+    if (this.backHandler) {
+      return;
+    }
+    this.backHandler = () => {
+      this.removeBackGuard();
+      this.router.replaceWith(this.categoryListPath);
+    };
+    window.addEventListener("popstate", this.backHandler);
+    window.history.pushState({ videoRoomTopic: true }, "", window.location.href);
+  }
+
+  removeBackGuard() {
+    if (!this.backHandler) {
+      return;
+    }
+    window.removeEventListener("popstate", this.backHandler);
+    this.backHandler = null;
+  }
+
   @action
   async toggleBilibiliFullscreen(event) {
     event?.preventDefault?.();
@@ -392,6 +427,7 @@ export default class VideoRoomTopicPlayer extends Component {
   markPage(element) {
     this.element = element;
     document.body.classList.add("vr-topic-player");
+    this.installBackGuard();
     // 正文里「整段只有一条播放地址」的段落由服务端标记（VideoRoom::SourceLine）。
     // 这里不再事后扫描 DOM：标记跟着 cooked 一起落库，前端只需要一条 CSS 按 class 收掉。
     this.fsHandler ||= () => this.syncBiliFullscreenState();
@@ -415,6 +451,7 @@ export default class VideoRoomTopicPlayer extends Component {
 
   @action
   unmarkPage() {
+    this.removeBackGuard();
     document.body.classList.remove("vr-topic-player");
     document.documentElement.classList.remove("kpv-sheet-open");
     this.session?.destroy();
