@@ -21,6 +21,10 @@ const SEEK_TOLERANCE_MS = 500;
 const JUMP_BACKFILL_MS = 3000;
 // 外面 100ms 才 tick 一次；超过这个时间没 tick 就当成停了
 const PLAYING_WINDOW_MS = 600;
+// 同时挂在画面上的上限。超过这个数的老的一条直接被新的一条顶掉：
+// 一条弹幕 8 秒，正常视频同时挂 20~40 条；500 条只在「几秒钟涌进几百条」
+// 那种极端情况下才会达到，那时人也看不清，不如保住帧率。
+const MAX_ACTIVE = 120;
 
 export default class DanmakuLayer {
   constructor(element, { interactive = true } = {}) {
@@ -43,6 +47,8 @@ export default class DanmakuLayer {
 
     this.canvas = null;
     this.ctx = null;
+    // 静止状态下画面是不是已经清干净了（静止时整帧跳过，靠这个标志收尾）
+    this._cleared = false;
     this.dpr = window.devicePixelRatio || 1;
     this.trackHeight = BASE_FONT_SIZE * LINE_HEIGHT_RATIO;
 
@@ -232,7 +238,13 @@ export default class DanmakuLayer {
       frozen: false,
     };
 
+    // 上限：极端情况下（几秒内涌进几百条）只保留最新的这些。
+    // 超出就从头丢，丢掉的这条已经不可见了 —— 画面本来就看不清。
+    if (this.active.length >= MAX_ACTIVE) {
+      this.active.splice(0, this.active.length - MAX_ACTIVE + 1);
+    }
     this.active.push(bullet);
+    this._cleared = false;
     this._render();
     return bullet.identity;
   }
@@ -290,6 +302,7 @@ export default class DanmakuLayer {
       this.tracks[i] = 0;
     }
     this.hoverBullet = null;
+    this._cleared = false;
     this._render();
   }
 
@@ -389,6 +402,14 @@ export default class DanmakuLayer {
   }
 
   // 绘制
+  /**
+   * 绘制循环。
+   *
+   * 只在「有东西要动」的时候画：
+   *   - 没有活动弹幕 → 不画（视频暂停 / 弹幕关掉 / 这一段没弹幕时完全不占 GPU）
+   *   - 页面在后台 → 不画（切回来的第一帧会自动恢复）
+   * 这样静止状态下这一层是 0 draw call，不会跟视频本身的解码抢帧。
+   */
   _startLoop() {
     if (this._raf) {
       return;
@@ -402,10 +423,18 @@ export default class DanmakuLayer {
       if (dt > 0.05) {
         dt = 0.016;
       }
-      if (nowMs - this.lastTickAt < PLAYING_WINDOW_MS) {
+      const playing = nowMs - this.lastTickAt < PLAYING_WINDOW_MS;
+      if (playing) {
         this._advance(dt);
       }
-      this._render();
+      // 静止（没弹幕 / 暂停 / 关掉）时整帧跳过，连清屏都省了
+      if (this.active.length) {
+        this._render();
+      } else if (!this._cleared) {
+        // 画面上最后一条刚消失：补一次清屏再进入静止
+        this._render();
+        this._cleared = true;
+      }
       this._raf = requestAnimationFrame(loop);
     };
     this._raf = requestAnimationFrame(loop);
@@ -442,8 +471,10 @@ export default class DanmakuLayer {
     ctx.clearRect(0, 0, w, h);
 
     if (!this.options.visible || !this.active.length) {
+      this._cleared = true;
       return;
     }
+    this._cleared = false;
 
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";

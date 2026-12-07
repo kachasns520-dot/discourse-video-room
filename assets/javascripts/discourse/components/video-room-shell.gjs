@@ -6,6 +6,7 @@ import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
+import { trustHTML } from "@ember/template";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import { nativeShare } from "discourse/lib/pwa-utils";
@@ -108,6 +109,22 @@ export default class VideoRoomShell extends Component {
 
   get detail() {
     return this.args.model?.detail || null;
+  }
+
+  // 底部说明：首楼完整的 cooked（与视频内页主帖一致）。
+  //
+  // 以前这里显示的是 this.detail.title（帖子标题），既不是正文也不是说明，
+  // 而「更多视频」那一栏读的是被截断的摘要 —— 两处都不是内页内容。
+  // 现在统一走服务端给的 video_room_body，渲染时按 HTML 处理。
+  get body() {
+    const raw =
+      this.args.model?.detail?.video_room_body || this.args.model?.body || null;
+    return raw ? trustHTML(raw) : null;
+  }
+
+  // 正文里有没有真内容：只有视频链接的帖子显示一行空白说明很怪，干脆不显示。
+  get hasBody() {
+    return !!this.body;
   }
 
   get firstPost() {
@@ -599,14 +616,25 @@ export default class VideoRoomShell extends Component {
   }
 
   @action
+  /**
+   * 组件销毁时的全部清理。
+   *
+   * 逐项对照「谁在什么地方挂过东西」：
+   *   intervalId   弹幕 tick 的 setInterval
+   *   session      MessageBus 订阅（DanmakuSession#destroy 里退订）
+   *   layer        canvas + 画面上的鼠标监听 + rAF 循环
+   *   listeners    video 元素上的 play / pause / timeupdate / loadedmetadata
+   *   player       播放器对象（video / YouTube 那套）
+   */
   teardown() {
+    this.stopTicking();
     this.session?.destroy();
     this.session = null;
-    this.stopTicking();
     this.detachVideo();
     this.layer?.destroy();
     this.layer = null;
     this.video = null;
+    this.backdrop = null;
   }
 
   startTicking() {
@@ -991,9 +1019,12 @@ export default class VideoRoomShell extends Component {
                   href={{concat "/u/" this.author}}
                 >@{{this.author}}</a>
 
-                <p
-                  class="vrp__desc {{if this.expanded 'is-expanded'}}"
-                >{{this.detail.title}}</p>
+                {{! 说明用首楼正文（与视频内页一致），不再拿帖子标题顶替 }}
+                {{#if this.hasBody}}
+                  <div
+                    class="vrp__desc {{if this.expanded 'is-expanded'}}"
+                  >{{this.body}}</div>
+                {{/if}}
 
                 <button
                   class="vrp__expand"

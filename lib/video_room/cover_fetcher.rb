@@ -30,7 +30,7 @@ module ::VideoRoom
       new(meta).fetch!
     end
 
-    def initialize(meta)
+    def initialize(meta = nil)
       @meta = meta
     end
 
@@ -94,9 +94,13 @@ module ::VideoRoom
     end
 
     # 下载并存进 uploads。文件名固定，同一帖重复跑不会产生第二份。
-    def upload(pic_url)
+    def upload(pic_url, key: nil)
       body = http_get_binary(pic_url)
       return nil if body.blank?
+
+      # 文件名固定，同一帖 / 同一支视频重复跑不会产生第二份
+      name = key.presence || @meta&.topic_id || "episode"
+      safe = name.to_s.gsub(/[^0-9A-Za-z_-]/, "")
 
       tmp = Tempfile.new(["video-room-cover", ".jpg"])
       tmp.binmode
@@ -107,7 +111,7 @@ module ::VideoRoom
       created =
         ::UploadCreator.new(
           file,
-          "video-room-cover-#{@meta.topic_id}.jpg",
+          "video-room-cover-#{safe}.jpg",
           skip_validations: true,
         ).create_for(::Discourse.system_user.id)
       file.close
@@ -115,7 +119,9 @@ module ::VideoRoom
 
       created&.url
     rescue StandardError => e
-      Rails.logger.warn("[video-room] cover upload failed for topic #{@meta.topic_id}: #{e.message}")
+      Rails.logger.warn(
+        "[video-room] cover upload failed for #{key || @meta&.topic_id}: #{e.message}",
+      )
       nil
     end
 

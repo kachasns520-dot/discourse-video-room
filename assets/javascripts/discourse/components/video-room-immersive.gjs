@@ -1,26 +1,24 @@
 /* eslint-disable ember/template-no-invalid-interactive -- 整屏手势 / 点击关闭遮罩：这些元素不是按钮，role=button 会让读屏把整块画面读成按钮，比禁用本条规则更糟。*/
 import Component from "@glimmer/component";
-import { tracked } from "@glimmer/tracking";
-import { concat, fn } from "@ember/helper";
+import { cached, tracked } from "@glimmer/tracking";
+import { concat } from "@ember/helper";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
-import { trustHTML } from "@ember/template";
 import { modifier } from "ember-modifier";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import { nativeShare } from "discourse/lib/pwa-utils";
 import { clipboardCopy } from "discourse/lib/utilities";
-import dAvatar from "discourse/ui-kit/helpers/d-avatar";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
 import DanmakuSession from "../lib/danmaku-session.js";
 import { toggleFollow, toggleLike } from "../lib/post-actions.js";
 import { primeTopicCache } from "../lib/room-comments.js";
-import mapTopics from "../lib/topic-list.js";
+import mapTopics, { mapEpisodes } from "../lib/topic-list.js";
 import { reportVideoDuration } from "../lib/video-meta.js";
 import { createPlayer } from "../lib/video-player.js";
 import videoSources from "../lib/video-sources.js";
@@ -29,7 +27,11 @@ import {
   ratioOf,
   resolveYoutubeAspect,
 } from "../lib/youtube-aspect.js";
-import VideoRoomDanmakuList from "./video-room-danmaku-list.gjs";
+import VideoRoomActionRail from "./video-room-action-rail.gjs";
+import VideoRoomCollectionSheet from "./video-room-collection-sheet.gjs";
+import VideoRoomDanmakuMenu from "./video-room-danmaku-menu.gjs";
+import VideoRoomDanmakuPanel from "./video-room-danmaku-panel.gjs";
+import VideoRoomDetailSheet from "./video-room-detail-sheet.gjs";
 
 const LIKE_ACTION = 2;
 
@@ -38,9 +40,19 @@ const TICK_MS = 100;
 /**
  * 沉浸式视频页：一屏一支，上下滑动换下一支，手机主用。
  *
- * 版式照 LightSNS 的手机视频页：画面铺满一屏、右侧竖排互动栏（头像+关注/喜欢/评论/收藏/分享），
- * 底部作者行与说明、合集入口条、底部弹幕输入条、弹幕发送面板从底部升起。
+ * 版式照 LightSNS 的手机视频页：画面铺满一屏、右侧竖排互动栏、底部作者行与说明、
+ * 合集入口条、底部弹幕输入条、弹幕发送面板从底部升起。
  * 只接当前这一屏：不是当前屏的视频不加载、不挂弹幕，滑过去就停。
+ *
+ * 大块内容已经拆成子组件（只负责画，状态留在这一层）：
+ *   VideoRoomActionRail        右侧竖排互动栏
+ *   VideoRoomDetailSheet       详情抽屉（含下拉关闭手势）
+ *   VideoRoomCollectionSheet   合集抽屉
+ *   VideoRoomDanmakuList       弹幕列表（本来就有）
+ *
+ * 换屏相关的状态（currentIndex / detail / videos / session）都留在这里，
+ * 因为「滑过去就停」要求它们与滚动位置严格同步；把它们下放到每一屏，
+ * 就会出现 20 多屏各存一份 /t/<id>.json 的局面。
  */
 export default class VideoRoomImmersive extends Component {
   @service siteSettings;
@@ -64,16 +76,6 @@ export default class VideoRoomImmersive extends Component {
   @tracked sheetOpen = false;
   @tracked collectionOpen = false;
   @tracked detailOpen = false;
-  // 详情面板里的说明默认收两行，点「展开」看全。
-  // 长说明（合集帖那种几百字）直接铺开会把「更多视频」推到屏外。
-  @tracked descExpanded = false;
-  // 说明是否长到需要「展开」：短说明不显示这个按钮。
-  @tracked descLong = false;
-  // 下拉关闭时面板跟手位移（px）。0 表示没在拖。
-  @tracked detailDragY = 0;
-  // 底部详情里已画出的「更多视频」条数。先 10 条，滑到底再追加 10 条。
-  // 不一次性渲染 20+ 条：手机上那是 20 多张封面 + 标题，打开会卡。
-  @tracked detailShown = 10;
   @tracked slideReady = false;
   @tracked sending = false;
   @tracked canSend = false;
@@ -88,15 +90,12 @@ export default class VideoRoomImmersive extends Component {
   @tracked expanded = false;
   @tracked danmakuOn = true;
   @tracked noVideo = false;
-  // 面板里「发弹幕」与「弹幕列表」已经合成一块，这里只留一个开关状态。
-  // 输入框获得焦点时才暂停：只点开面板看列表不打断播放。
   @tracked inputFocused = false;
   @tracked theater = false;
   @tracked fsActive = false;
 
   @tracked selectedDanmaku = null;
   @tracked danmakuMenuAt = { left: 0, top: 0 };
-  @tracked danmakuSubmenu = null;
   @tracked aspect = DEFAULT_ASPECT;
   // 必须 @tracked：弹幕列表用 {{didUpdate this.updateSession @session ...}} 监听它。
   // 滑屏时 #ensureSession 会换一个新的 DanmakuSession，不 tracked 的话模板收不到，
@@ -114,14 +113,13 @@ export default class VideoRoomImmersive extends Component {
   track = null;
   intervalId = null;
   lastMs = -1;
+  popHandler = null;
 
   /**
    * 跨域 iframe 上的纵向拖动由这一层自己接管：iframe 不会把触摸事件传给父页，
    * 外面那层滚动容器就收不到，表现是「点了画面才滑得动」。
+   *
    * 只接管纵向；一开始就横向移动（拖进度条）的直接放行，不拦。
-   */
-  /**
-   * 沉浸页的换屏手势。
    *
    * 滚动本身不归我们管：轨道上就是浏览器原生 scroll-snap
    * （y mandatory + 每屏 scroll-snap-align: start），阈值与惯性由浏览器算，
@@ -139,59 +137,51 @@ export default class VideoRoomImmersive extends Component {
     // 只有 iframe 屏需要接管（站内 <video> 有 src，交还给浏览器）。
     const needsManualScroll = () => !this.currentVideo?.src;
 
-    element.addEventListener(
-      "touchstart",
-      (event) => {
-        const scroller = trackEl();
-        if (!scroller || !needsManualScroll()) {
-          return;
-        }
-        const touch = event.touches?.[0];
-        this.#startY = touch?.clientY ?? null;
-        this.#startX = touch?.clientX ?? null;
-        this.#dir = null;
-        this.#startTop = scroller.scrollTop;
-      },
-      { passive: true }
-    );
+    const onStart = (event) => {
+      const scroller = trackEl();
+      if (!scroller || !needsManualScroll()) {
+        return;
+      }
+      const touch = event.touches?.[0];
+      this.#startY = touch?.clientY ?? null;
+      this.#startX = touch?.clientX ?? null;
+      this.#dir = null;
+      this.#startTop = scroller.scrollTop;
+    };
 
-    element.addEventListener(
-      "touchmove",
-      (event) => {
-        if (this.#startY == null) {
-          return;
-        }
-        const scroller = trackEl();
-        const touch = event.touches?.[0];
-        if (!scroller || !touch) {
-          return;
-        }
-        const dy = touch.clientY - this.#startY;
-        const dx = touch.clientX - this.#startX;
+    const onMove = (event) => {
+      if (this.#startY == null) {
+        return;
+      }
+      const scroller = trackEl();
+      const touch = event.touches?.[0];
+      if (!scroller || !touch) {
+        return;
+      }
+      const dy = touch.clientY - this.#startY;
+      const dx = touch.clientX - this.#startX;
 
-        // 先判方向：横向是拖进度条，直接放行
-        if (this.#dir === null) {
-          if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
-            this.#dir = "x";
-            return;
-          }
-          if (Math.abs(dy) > 6) {
-            this.#dir = "y";
-            // 一旦确认是纵向拖动，才把吸附临时关掉：按住期间浏览器不会中途吸走。
-            scroller.style.scrollSnapType = "none";
-          }
-        }
-        if (this.#dir !== "y") {
+      // 先判方向：横向是拖进度条，直接放行
+      if (this.#dir === null) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+          this.#dir = "x";
           return;
         }
-        if (event.cancelable) {
-          event.preventDefault();
+        if (Math.abs(dy) > 6) {
+          this.#dir = "y";
+          // 一旦确认是纵向拖动，才把吸附临时关掉：按住期间浏览器不会中途吸走。
+          scroller.style.scrollSnapType = "none";
         }
-        const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-        scroller.scrollTop = Math.max(0, Math.min(max, this.#startTop - dy));
-      },
-      { passive: false }
-    );
+      }
+      if (this.#dir !== "y") {
+        return;
+      }
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      scroller.scrollTop = Math.max(0, Math.min(max, this.#startTop - dy));
+    };
 
     // 松手立刻把吸附还回去：落位与阈值由浏览器算（也就是它本来那套手感）。
     const release = () => {
@@ -203,121 +193,64 @@ export default class VideoRoomImmersive extends Component {
         scroller.style.scrollSnapType = "";
       }
     };
+
+    element.addEventListener("touchstart", onStart, { passive: true });
+    element.addEventListener("touchmove", onMove, { passive: false });
     element.addEventListener("touchend", release, { passive: true });
     element.addEventListener("touchcancel", release, { passive: true });
 
     return () => {
+      element.removeEventListener("touchstart", onStart);
+      element.removeEventListener("touchmove", onMove);
+      element.removeEventListener("touchend", release);
+      element.removeEventListener("touchcancel", release);
       const scroller = trackEl();
       if (scroller) {
         scroller.style.scrollSnapType = "";
       }
     };
   });
-  // 点标题/简介：弹出详情面板，里面有这一支的说明 + 其它视频（照 LightSNS 的「视频详情」）
-  // 详情面板下拉关闭：手指往下拖过 80px 就关，拖的过程中面板跟手。
-  // 照视频内页那个 sheetGestures 的做法（同一套阈值与判定），
-  // 区别只有一样：列表滚到中间时不接管手势，否则用户想往上翻列表会误关面板。
-  // Esc 关面板。
-  //
-  // 这里有三个独立的面板，各自一个状态位，不是一个 isOpen：
-  //   detailOpen      详情（点标题打开）
-  //   collectionOpen  合集列表
-  //   sheetOpen       弹幕面板
-  // 只判 sheetOpen 的话，合集和详情按 Esc 完全没反应（实测确认）。
-  // 按「最后打开的最先关」的顺序退，一次只关一层。
-  escToClose = modifier((element, [states]) => {
+
+  /**
+   * Esc 关面板。
+   *
+   * 这里有三个独立的面板，各自一个状态位，不是一个 isOpen：
+   *   detailOpen      详情（点标题打开）
+   *   collectionOpen  合集列表
+   *   sheetOpen       弹幕面板
+   * 只判 sheetOpen 的话，合集和详情按 Esc 完全没反应（实测确认）。
+   * 按「最后打开的最先关」的顺序退，一次只关一层。
+   */
+  escToClose = modifier((element) => {
     const onKey = (event) => {
       if (event.key !== "Escape") {
         return;
       }
-      const { detailOpen, collectionOpen, sheetOpen } = states;
-
-      if (detailOpen) {
+      if (this.detailOpen) {
         this.closeDetail();
-      } else if (collectionOpen) {
-        this.collectionOpen = false;
-      } else if (sheetOpen) {
+      } else if (this.collectionOpen) {
+        this.closeCollection();
+      } else if (this.sheetOpen) {
         this.closeSheet();
       }
     };
 
-    element.ownerDocument.addEventListener("keydown", onKey);
-    return () => element.ownerDocument.removeEventListener("keydown", onKey);
+    const doc = element.ownerDocument;
+    doc.addEventListener("keydown", onKey);
+    return () => doc.removeEventListener("keydown", onKey);
   });
 
-  detailGestures = modifier((element) => {
-    const onStart = (event) => {
-      // 只有「手指落在网格上且网格所在面板已经滚下去」才让给列表。
-      // 原来判的是 element.scrollTop，而 element 是面板自己 ——
-      // 面板一旦因为内容多而滚动过，这个值就永远 > 0，手势全被让掉了。
-      const rail = element.querySelector(".vr-immersive__detail-rail");
-      const inRail = !!event.target?.closest?.(".vr-immersive__detail-rail");
-      if (inRail && rail && rail.getBoundingClientRect().top < element.getBoundingClientRect().top) {
-        this.#detailStartY = null;
-        this.#detailPulling = false;
-        return;
-      }
-      this.#detailStartY = event.touches?.[0]?.clientY ?? null;
-      this.#detailPulling = false;
-    };
-
-    const onMove = (event) => {
-      if (this.#detailStartY == null) {
-        return;
-      }
-      const y = event.touches?.[0]?.clientY ?? this.#detailStartY;
-      const dy = y - this.#detailStartY;
-      if (dy <= 0) {
-        this.detailDragY = 0;
-        this.#detailPulling = false;
-        return;
-      }
-      this.#detailPulling = true;
-      this.detailDragY = dy;
-      if (event.cancelable) {
-        event.preventDefault();
-      }
-    };
-
-    const onEnd = () => {
-      const shouldClose = this.#detailPulling && this.detailDragY > 80;
-      this.#detailStartY = null;
-      this.#detailPulling = false;
-      this.detailDragY = 0;
-      if (shouldClose) {
-        this.closeDetail();
-      }
-    };
-
-    element.addEventListener("touchstart", onStart, { passive: true });
-    element.addEventListener("touchmove", onMove, { passive: false });
-    element.addEventListener("touchend", onEnd, { passive: true });
-    element.addEventListener("touchcancel", onEnd, { passive: true });
-
-    return () => {
-      element.removeEventListener("touchstart", onStart);
-      element.removeEventListener("touchmove", onMove);
-      element.removeEventListener("touchend", onEnd);
-      element.removeEventListener("touchcancel", onEnd);
-    };
-  });
-  #pausedByInput = false;
   // 这一屏播放器是跨域 iframe（B 站 / YouTube）时，手指拖在画面上会被 iframe 吃掉，
-  // 外面那层轨道收不到滚动。这里在视频格自己接管纵向拖动：横向拖动不拦（进度条要能拖）。
+  // 外面那层轨道收不到滚动。手势字段只服务 stageGestures，与面板的下拉关闭分开。
   #startY = null;
-  // 详情面板的下拉关闭手势。与滑屏的 #startY 分开：
-  // 一个是整屏纵向滑动，一个是面板内部拖动，同时用一套字段会互相踩。
-  #detailStartY = null;
-  #detailPulling = false;
   #startX = null;
   #startTop = 0;
-
   #dir = null;
   #swapTimer = null;
   #firstLoadDone = false;
   #fsHandler = null;
   #restoreTimer = null;
-
+  #pausedByInput = false;
   // 每次换屏 / 换集自增：异步取回的比例不能落到已经换走的屏上
   #aspectToken = 0;
 
@@ -329,16 +262,15 @@ export default class VideoRoomImmersive extends Component {
     return this.fsActive || this.theater;
   }
 
+  // 用 cached 而不是每次新建数组：slides 在模板里被 each 遍历，
+  // 每次 getter 都返回新数组会让整条轨道整体重渲染。
+  @cached
   get slides() {
     return [...(this.args.model?.slides || []), ...this.extraSlides];
   }
 
   get nextSlidesUrl() {
     return this.moreUrl || this.args.model?.moreUrl || null;
-  }
-
-  get hasMoreSlides() {
-    return !!this.nextSlidesUrl;
   }
 
   get slide() {
@@ -357,22 +289,22 @@ export default class VideoRoomImmersive extends Component {
     return this.slideVideoIndex + 1 + "/" + this.videos.length;
   }
 
-  get episodeLabels() {
-    return this.videos.map((video, index) => {
-      const base = i18n("video_room.episode") + " " + (index + 1);
-      return video.title ? base + " · " + video.title : base;
-    });
+  get topicTitle() {
+    return (this.slide?.title || "").trim();
   }
 
-  // 合集面板要画的东西：序号 / 标题 / 封面 / 平台 / 时长。
-  // 只列文字的话，一屏 4 集都看不出是哪一支，尤其混着 YouTube 与 B 站时。
+  // 合集抽屉要画的东西：序号 / 标题 / 封面 / 平台 / 当前项。
+  //
+  // 封面优先用这一集自己的（服务端按集给的 cover），没有才留空让模板画占位：
+  // 一屏 4 集都显示同一张图的话，等于没有封面。
   get episodeItems() {
+    const fallback = this.topicTitle || i18n("video_room.episode");
     return this.videos.map((video, index) => {
       const own = typeof video?.title === "string" ? video.title.trim() : "";
       return {
         index,
         no: index + 1,
-        title: own || this.topicTitle || i18n("video_room.episode"),
+        title: own || fallback,
         cover: video?.cover || null,
         platform:
           video?.kind === "bilibili"
@@ -383,6 +315,13 @@ export default class VideoRoomImmersive extends Component {
         active: index === this.slideVideoIndex,
       };
     });
+  }
+
+  // 「更多视频」要画的那份：除自己之外的全部，前 N 条由子组件自己截。
+  get otherSlides() {
+    return this.slides
+      .map((slide, index) => ({ ...slide, index }))
+      .filter((item) => item.index !== this.currentIndex);
   }
 
   get maxLength() {
@@ -460,10 +399,6 @@ export default class VideoRoomImmersive extends Component {
     return this.currentVideo?.kind !== "bilibili";
   }
 
-  get isBilibili() {
-    return this.currentVideo?.kind === "bilibili";
-  }
-
   // 测试用：暂时不渲染透明区，让 B 站自带的键直接接收点击。
   get showFullscreenButton() {
     return false;
@@ -491,58 +426,24 @@ export default class VideoRoomImmersive extends Component {
   }
 
   get danmakuMenuStyle() {
-    return (
-      "left:" +
-      this.danmakuMenuAt.left +
-      "px;top:" +
-      this.danmakuMenuAt.top +
-      "px"
-    );
+    return "left:" + this.danmakuMenuAt.left + "px;top:" + this.danmakuMenuAt.top + "px";
   }
 
-  // 分类接口给的 excerpt 是带 HTML 实体的纯文本（&hellip; &lsquo; 等），
-  // 直接插值会把实体原样显示成文字。核心的 topic-excerpt 用 escapedExcerpt
-  // 再交给 htmlSafe 渲染，这里同样处理。
-  get excerptHtml() {
-    const raw = this.slide?.excerpt;
-    if (!raw || !raw.trim()) {
+  // 底部那一行说明：从首楼正文里取纯文本当一行摘要用。
+  // 全文在详情面板里按 HTML 渲染（正文由服务端给，与视频内页一致）。
+  @cached
+  get excerptText() {
+    const raw = this.slide?.body || this.slide?.excerpt;
+    if (!raw) {
       return null;
     }
-    // 摘要是纯文本（段落之间是 \n），先转义再按 HTML 渲染，
-    // 否则帖子里出现 < > 会被当成标签吃掉。
-    const escaped = raw
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-    return trustHTML(escaped);
-  }
-
-  get otherSlides() {
-    // 只渲染前 10 条：以前返回「除自己之外的全部」，
-    // 分类有 23 屏就一次渲染 22 条，面板一下铺满整屏。
-    // 剩下的一边滑一边追加（见 detailShown / showMoreDetail）。
-    return this.slides
-      .map((slide, index) => ({ slide, index }))
-      .filter((item) => item.index !== this.currentIndex)
-      .slice(0, this.detailShown);
-  }
-
-  // 底部详情里还有多少条没画出来
-  get detailRemaining() {
-    const total = this.slides.length;
-    const shown = this.otherSlides.length;
-    return Math.max(0, total - 1 - shown);
+    const doc = new DOMParser().parseFromString(raw, "text/html");
+    const text = doc.body.textContent.replace(/\s+/g, " ").trim();
+    return text || null;
   }
 
   get dotStyle() {
     return `background-color: ${this.color};`;
-  }
-
-  get detailDragStyle() {
-    if (!this.detailDragY) {
-      return "";
-    }
-    return `transform: translateY(${this.detailDragY}px); transition: none;`;
   }
 
   // 滑到倒数第二屏时把下一页接上，不让用户撞到尽头。
@@ -671,47 +572,37 @@ export default class VideoRoomImmersive extends Component {
 
     // 先把数据取回来再一次性换上去：中途不把 videos/detail 清空，
     // 否则右侧互动栏（头像、喜欢、评论数）会先消失再出现，看着就是闪一下。
-    const cached = this.slideCache.get(slide.id);
-    if (cached) {
-      this.detail = cached.detail;
-      this.firstPost = cached.firstPost;
-      this.videos = cached.videos;
-      // 命中本地缓存时也要把它给评论面板：这一条可能是上一轮预取进来的，
-      // PreloadStore 里已经被别人取走（取一次就删）。不补的话开评论又得多拉一次。
-      primeTopicCache(slide.id, cached.detail);
-      this.readPostState();
-      this.slideReady = true;
-      this.noVideo = !this.videos.length;
-      // 换屏时节点不会重建（Glimmer 的 key 写成了 HTML 属性，等于没写，
-      // didInsert 只在首屏触发一次），这里必须自己把播放器装回来。
+    const hit = this.slideCache.get(slide.id);
+    if (hit) {
+      this.#applySlideData(hit);
       this.#remountPlayer();
       this.#loadDanmakuInBackground();
       this.prefetchNeighbours();
       return;
     }
 
+    // 列表里已经带了分集（服务端按集给的），先用它把合集入口画出来；
+    // /t/<id>.json 回来之后再覆盖成更完整的那一份。
+    this.videos = slide.episodes || [];
+    this.detail = null;
+    this.firstPost = null;
+    this.readPostState();
+
     const data = await ajax("/t/" + slide.id + ".json");
+    if (this.destroyed || this.slide?.id !== slide.id) {
+      // 请求还在飞的时候用户已经滑走了：这份数据只能进缓存，不能落到当前屏
+      this.slideCache.set(slide.id, this.#payloadOf(data));
+      return;
+    }
+
     // 把这一份交给核心的 PreloadStore：评论面板随后会用同一份数据
     // （loadTopicView 先查 topic_<id>），不会为了开评论再拉一遍。
     primeTopicCache(slide.id, data);
-    const firstPost = data.post_stream?.posts?.[0] || null;
-    this.detail = data;
-    this.firstPost = firstPost;
-    this.videos = videoSources(
-      firstPost?.cooked || "",
-      this.siteSettings.video_room_allowed_video_hosts
-    );
-    this.readPostState();
-    this.slideCache.set(slide.id, {
-      detail: data,
-      firstPost,
-      videos: this.videos,
-    });
+    const payload = this.#payloadOf(data);
+    this.slideCache.set(slide.id, payload);
+    this.#applySlideData(payload);
 
-    this.slideReady = true;
-    // 这一屏没有视频（分类里的公告 / 纯文字帖）：不留一整屏纯黑。
-    this.noVideo = !this.videos.length;
-    // 同上：换屏后自己重挂播放器
+    // 换屏后自己重挂播放器
     this.#remountPlayer();
     this.#loadDanmakuInBackground();
     this.prefetchNeighbours();
@@ -735,20 +626,15 @@ export default class VideoRoomImmersive extends Component {
       this.prefetching.add(slide.id);
       ajax("/t/" + slide.id + ".json")
         .then((data) => {
-          // 预取的这一份也拨给评论区，滞到那一屏时开评论同样不重拉。
+          if (this.destroyed) {
+            return;
+          }
+          // 预取的这一份也拨给评论区，滑到那一屏时开评论同样不重拉。
           primeTopicCache(slide.id, data);
-          const firstPost = data.post_stream?.posts?.[0] || null;
-          this.slideCache.set(slide.id, {
-            detail: data,
-            firstPost,
-            videos: videoSources(
-              firstPost?.cooked || "",
-              this.siteSettings.video_room_allowed_video_hosts
-            ),
-          });
+          this.slideCache.set(slide.id, this.#payloadOf(data));
         })
         .catch(() => {})
-        .finally(() => this.prefetching.delete(slide.id));
+        .finally(() => this.prefetching?.delete(slide.id));
     });
   }
 
@@ -994,7 +880,6 @@ export default class VideoRoomImmersive extends Component {
       Math.max(8, layerRect.height - height - 8)
     );
     this.danmakuMenuAt = { left, top };
-    this.danmakuSubmenu = null;
     this.selectedDanmaku = row;
     if (this.player?.playing) {
       this.player.pause();
@@ -1004,34 +889,16 @@ export default class VideoRoomImmersive extends Component {
   @action
   closeDanmakuMenu() {
     this.selectedDanmaku = null;
-    this.danmakuSubmenu = null;
   }
 
-  @action
-  backDanmakuMenu() {
-    this.danmakuSubmenu = null;
-  }
 
   @action
-  showDanmakuReport() {
-    this.danmakuSubmenu = "report";
-  }
-
-  @action
-  showDanmakuDelete() {
-    this.danmakuSubmenu = "delete";
-  }
-
-  @action
-  async reportDanmaku(event) {
+  async reportDanmaku(reason) {
     const row = this.selectedDanmaku;
     if (!row || !this.session) {
       return;
     }
-    const ok = await this.session.flag(
-      row,
-      event?.target?.dataset?.value || ""
-    );
+    const ok = await this.session.flag(row, reason || "");
     if (ok) {
       this.closeDanmakuMenu();
     }
@@ -1049,20 +916,50 @@ export default class VideoRoomImmersive extends Component {
     }
   }
 
+  /**
+   * 组件销毁时的全部清理。
+   *
+   * 逐项对照「谁在什么地方挂过东西」：
+   *   popHandler            window.popstate（captureTrack 里挂的）
+   *   #fsHandler            document.fullscreenchange / webkitfullscreenchange
+   *   #swapTimer            scroll 停稳判定的 setTimeout
+   *   #restoreTimer         首屏定位的 setTimeout
+   *   intervalId            弹幕 tick 的 setInterval
+   *   session               MessageBus 订阅（DanmakuSession#destroy 里退订）
+   *   layer                 canvas + 画面上的鼠标监听 + rAF 循环
+   *   player                播放器（YouTube postMessage、video 监听）
+   *   prefetching           还在飞的预取请求（回调里判 destroyed）
+   *   slideCache            最多几十份 /t/<id>.json，一起放掉
+   *
+   * 子组件（详情 / 合集 / 动作栏）的监听由各自的 modifier 清理函数负责，
+   * 到这里时它们的 DOM 已经摘掉，不用父组件代为注销。
+   */
   @action
   teardown() {
+    this.destroyed = true;
     this.removePopHandler();
+
     if (this.#fsHandler) {
       document.removeEventListener("fullscreenchange", this.#fsHandler);
       document.removeEventListener("webkitfullscreenchange", this.#fsHandler);
       this.#fsHandler = null;
     }
+
+    window.clearTimeout(this.#swapTimer);
+    this.#swapTimer = null;
+    window.clearTimeout(this.#restoreTimer);
+    this.#restoreTimer = null;
+
     this.stopTicking();
     this.session?.destroy();
     this.session = null;
     this.layer?.destroy();
     this.layer = null;
     this.#teardownPlayer();
+
+    this.prefetching?.clear();
+    this.prefetching = null;
+    this.slideCache.clear();
   }
 
   startTicking() {
@@ -1166,6 +1063,10 @@ export default class VideoRoomImmersive extends Component {
       return;
     }
     // 只有「弹幕」那颗要暂停（发送面板要定时间点），评论区不打断播放。
+    //
+    // import() 的参数必须写成字符串字面量：提成变量之后打包器解析不了，
+    // 运行时会去请求 /assets/js/plugins/video-room-comments-modal.gjs 这种不存在的地址，
+    // 面板就永远弹不出来（实测 Failed to fetch dynamically imported module）。
     const mod = await import("./video-room-comments-modal.gjs");
     this.modal.show(mod.default, {
       model: {
@@ -1294,32 +1195,15 @@ export default class VideoRoomImmersive extends Component {
   @action
   openDetail(event) {
     event?.stopPropagation?.();
-    // 每次打开都从 10 条开始：上一次滑到底追加到 20 条的话，
-    // 下次打开又要重新撑满。
-    this.detailShown = 10;
     this.detailOpen = true;
     // 不暂停播放。同一个页面里弹幕面板与评论面板都不暂停，
-    // 只有这里暂停过 —— 而详情面板只占 46vh，画面还露着上半屏，
+    // 只有这里暂停过 —— 而详情面板只占 62vh，画面还露着上半屏，
     // 用户是「边看边选下一支」，暂停只会打断他。
   }
 
   @action
   closeDetail() {
     this.detailOpen = false;
-  }
-
-  // 底部详情的横向列表滑到末尾时再追加 10 条。
-  // 不用一次性渲染全部：分类可能有几十屏，手机上内存和 DOM 都吃不消。
-  @action
-  maybeMoreDetail(event) {
-    const el = event?.currentTarget;
-    if (!el) {
-      return;
-    }
-    const nearEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 240;
-    if (nearEnd && this.detailRemaining > 0) {
-      this.detailShown += 10;
-    }
   }
 
   // 详情里点另一支：直接切到那一屏
@@ -1352,18 +1236,6 @@ export default class VideoRoomImmersive extends Component {
   @action
   locateCurrent() {
     this.listControls?.locate?.();
-  }
-
-  @action
-  toggleDesc() {
-    this.descExpanded = !this.descExpanded;
-  }
-
-  // 打开详情时量一次：说明超过两行才显示「展开」按钮。
-  // 短说明（一两句）不该出现这个按钮，那会让面板看着啰嗦。
-  @action
-  measureDesc(element) {
-    this.descLong = element.scrollHeight > element.clientHeight + 2;
   }
 
   @action
@@ -1457,9 +1329,11 @@ export default class VideoRoomImmersive extends Component {
   }
 
   #restoreIndex(element, index, attempt = 0) {
-    if (!element || this.#restoreTimer) {
-      window.clearTimeout(this.#restoreTimer);
+    if (!element) {
+      this.#restoreTimer = null;
+      return;
     }
+    window.clearTimeout(this.#restoreTimer);
     const height = element.clientHeight || 0;
     const target = index * height;
     const done = height > 0 && Math.abs(element.scrollTop - target) <= 2;
@@ -1626,9 +1500,7 @@ export default class VideoRoomImmersive extends Component {
     // B 站等跨域源走 iframe
     if (video.embed) {
       if (this.frame) {
-        this.#mountPlayer(() =>
-          createPlayer(video, { iframe: this.frame })
-        );
+        this.#mountPlayer(() => createPlayer(video, { iframe: this.frame }));
       } else {
         this.#teardownPlayer();
       }
@@ -1661,11 +1533,37 @@ export default class VideoRoomImmersive extends Component {
     this.player = null;
   }
 
+  // /t/<id>.json → { detail, firstPost, videos }
+  #payloadOf(data) {
+    const firstPost = data.post_stream?.posts?.[0] || null;
+    // 服务端按集整理好的那份带标题与封面（B 站 iframe 自己不带这两样）。
+    // 有就用它 —— 前端不再自己从正文解析一遍，两套判据容易对不上。
+    const fromServer = mapEpisodes(data.video_room_episodes);
+    const videos = fromServer.length
+      ? fromServer
+      : videoSources(
+          firstPost?.cooked || "",
+          this.siteSettings.video_room_allowed_video_hosts
+        );
+    return { detail: data, firstPost, videos };
+  }
+
+  #applySlideData({ detail, firstPost, videos }) {
+    this.detail = detail;
+    this.firstPost = firstPost;
+    this.videos = videos;
+    // 这一份也给评论面板：它可能是预取进来的，PreloadStore 里已经被别人取走。
+    primeTopicCache(this.slide?.id, detail);
+    this.readPostState();
+    this.slideReady = true;
+    this.noVideo = !this.videos.length;
+  }
+
   <template>
     <div
       class="vr-immersive {{if this.sheetOpen 'is-dm-open'}}"
       {{willDestroy this.teardown}}
-      {{this.escToClose (hash detailOpen=this.detailOpen collectionOpen=this.collectionOpen sheetOpen=this.sheetOpen)}}
+      {{this.escToClose}}
     >
       <div
         class="vr-immersive__track"
@@ -1679,6 +1577,7 @@ export default class VideoRoomImmersive extends Component {
               <img
                 alt=""
                 class="vr-immersive__slide-cover"
+                decoding="async"
                 loading="lazy"
                 src={{slide.cover}}
               />
@@ -1690,6 +1589,7 @@ export default class VideoRoomImmersive extends Component {
                   {{if this.slideReady '' 'is-loading'}}"
               >
                 <button
+                  aria-label={{i18n "video_room.back"}}
                   class="vr-immersive__topbar-btn"
                   title={{i18n "video_room.back"}}
                   type="button"
@@ -1717,6 +1617,7 @@ export default class VideoRoomImmersive extends Component {
                     <video
                       class="vr-immersive__player"
                       controls
+                      key={{concat "ep-" slide.id "-" this.slideVideoIndex}}
                       playsinline
                       preload="metadata"
                       src={{this.currentVideo.src}}
@@ -1726,6 +1627,7 @@ export default class VideoRoomImmersive extends Component {
                     {{! 官方 IFrame API 要自己建播放器节点，这里只给挂载点 }}
                     <div
                       class="vr-immersive__frame vr-immersive__frame--yt"
+                      key={{concat "yt-" slide.id "-" this.slideVideoIndex}}
                       {{didInsert this.registerYoutubeHost}}
                     ></div>
                   {{else}}
@@ -1734,6 +1636,7 @@ export default class VideoRoomImmersive extends Component {
                       allowfullscreen
                       class="vr-immersive__frame"
                       frameborder="0"
+                      key={{concat "fr-" slide.id "-" this.slideVideoIndex}}
                       sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"
                       src={{this.currentVideo.embed}}
                       title={{i18n "video_room.video_frame_title"}}
@@ -1782,183 +1685,35 @@ export default class VideoRoomImmersive extends Component {
                 {{/if}}
 
                 {{#if this.selectedDanmaku}}
-                  <div
-                    class="vr-immersive__dm-menu"
-                    role="dialog"
-                    style={{this.danmakuMenuStyle}}
-                  >
-                    <div class="vr-immersive__dm-head">
-                      <span>{{dIcon
-                          "user"
-                        }}{{this.selectedDanmaku.username}}</span>
-                      <span
-                        class="vr-immersive__dm-time"
-                      >{{this.selectedDanmakuAt}}</span>
-                    </div>
-                    <p
-                      class="vr-immersive__dm-text"
-                    >{{this.selectedDanmaku.body}}</p>
+                  <VideoRoomDanmakuMenu
+                    @onClose={{this.closeDanmakuMenu}}
+                    @onDelete={{this.deleteDanmaku}}
+                    @onReport={{this.reportDanmaku}}
+                    @reasons={{this.flagReasons}}
+                    @row={{this.selectedDanmaku}}
+                    @style={{this.danmakuMenuStyle}}
+                  />
+                {{/if}}              </div>
 
-                    {{#if (eq this.danmakuSubmenu "report")}}
-                      <div class="vr-immersive__dm-sub">
-                        <span class="vr-immersive__dm-hint">{{i18n
-                            "video_room.flag_reason"
-                          }}</span>
-                        <div class="vr-immersive__dm-chips">
-                          {{#each this.flagReasons as |reason|}}
-                            <button
-                              class="vr-immersive__dm-chip"
-                              data-value={{reason.value}}
-                              type="button"
-                              {{on "click" this.reportDanmaku}}
-                            >
-                              {{reason.label}}
-                            </button>
-                          {{/each}}
-                        </div>
-                      </div>
-                    {{else if (eq this.danmakuSubmenu "delete")}}
-                      <div class="vr-immersive__dm-sub">
-                        <span class="vr-immersive__dm-hint">{{i18n
-                            "video_room.delete_confirm"
-                          }}</span>
-                        <div class="vr-immersive__dm-chips">
-                          <button
-                            class="vr-immersive__dm-chip is-danger"
-                            type="button"
-                            {{on "click" this.deleteDanmaku}}
-                          >{{i18n "video_room.delete_yes"}}</button>
-                          <button
-                            class="vr-immersive__dm-chip"
-                            type="button"
-                            {{on "click" this.backDanmakuMenu}}
-                          >{{i18n "video_room.cancel"}}</button>
-                        </div>
-                      </div>
-                    {{else}}
-                      <div class="vr-immersive__dm-actions">
-                        <button
-                          class="vr-immersive__dm-action"
-                          type="button"
-                          {{on "click" this.showDanmakuReport}}
-                        >
-                          {{dIcon "flag"}}<span>{{i18n
-                              "video_room.report"
-                            }}</span>
-                        </button>
-                        {{#if this.selectedDanmaku.can_delete}}
-                          <button
-                            class="vr-immersive__dm-action is-danger"
-                            type="button"
-                            {{on "click" this.showDanmakuDelete}}
-                          >
-                            {{dIcon "trash-alt"}}<span>{{i18n
-                                "video_room.remove"
-                              }}</span>
-                          </button>
-                        {{/if}}
-                        <button
-                          class="vr-immersive__dm-action"
-                          type="button"
-                          {{on "click" this.closeDanmakuMenu}}
-                        >
-                          {{dIcon "xmark"}}<span>{{i18n
-                              "video_room.cancel"
-                            }}</span>
-                        </button>
-                      </div>
-                    {{/if}}
-                  </div>
-                {{/if}}
-              </div>
-
-              <div
-                class="vr-immersive__actions
-                  {{if
-                    (and (eq index this.currentIndex) this.slideReady)
-                    ''
-                    'is-loading'
-                  }}"
-              >
-                {{#if this.author}}
-                  <div class="vr-immersive__avatar-wrap">
-                    <a
-                      class="vr-immersive__avatar"
-                      href={{concat "/u/" this.author}}
-                    >
-                      {{dAvatar this.creator imageSize="large"}}
-                    </a>
-                    <button
-                      class="vr-immersive__follow {{if this.following 'is-on'}}"
-                      title={{i18n "video_room.follow"}}
-                      type="button"
-                      {{on "click" this.toggleFollow}}
-                    >
-                      {{dIcon (if this.following "check" "plus")}}
-                    </button>
-                  </div>
-                {{/if}}
-
-                <button
-                  class="vr-immersive__action {{if this.liked 'is-on'}}"
-                  type="button"
-                  {{on "click" this.toggleLike}}
-                >
-                  {{dIcon "heart"}}
-                  <span>{{if
-                      this.likeCountView
-                      this.likeCountView
-                      (i18n "video_room.like")
-                    }}</span>
-                </button>
-
-                <button
-                  class="vr-immersive__action"
-                  type="button"
-                  {{on "click" this.openComments}}
-                >
-                  {{dIcon "comment"}}
-                  <span>{{if
-                      this.commentCount
-                      this.commentCount
-                      (i18n "video_room.comment")
-                    }}</span>
-                </button>
-
-                <button
-                  class="vr-immersive__action {{if this.bookmarked 'is-on'}}"
-                  type="button"
-                  {{on "click" this.toggleBookmark}}
-                >
-                  {{dIcon "star"}}
-                  <span>{{i18n "video_room.collect"}}</span>
-                </button>
-
-                <button
-                  class="vr-immersive__action"
-                  type="button"
-                  {{on "click" this.share}}
-                >
-                  {{dIcon "share"}}
-                  <span>{{i18n "video_room.share"}}</span>
-                </button>
-
-                {{! 有弹幕时这颗键显示条数，没有才显示「弹幕」两个字；B 站不显示 }}
-                {{#if this.danmakuAvailable}}
-                  <button
-                    class="vr-immersive__action {{if this.sheetOpen 'is-on'}}"
-                    type="button"
-                    {{on "click" this.openSheet}}
-                  >
-                    {{dIcon "comment-dots"}}
-                    <span>{{if
-                        this.danmakuRows.length
-                        this.danmakuRows.length
-                        (i18n "video_room.danmaku")
-                      }}</span>
-                  </button>
-                {{/if}}
-              </div>
+              <VideoRoomActionRail
+                @author={{this.author}}
+                @bookmarked={{this.bookmarked}}
+                @commentCount={{this.commentCount}}
+                @creator={{this.creator}}
+                @danmakuAvailable={{this.danmakuAvailable}}
+                @danmakuCount={{this.danmakuRows.length}}
+                @following={{this.following}}
+                @likeCount={{this.likeCountView}}
+                @liked={{this.liked}}
+                @onBookmark={{this.toggleBookmark}}
+                @onComments={{this.openComments}}
+                @onDanmaku={{this.openSheet}}
+                @onFollow={{this.toggleFollow}}
+                @onLike={{this.toggleLike}}
+                @onShare={{this.share}}
+                @ready={{this.slideReady}}
+                @sheetOpen={{this.sheetOpen}}
+              />
 
               <div
                 class="vr-immersive__bottom
@@ -1977,8 +1732,8 @@ export default class VideoRoomImmersive extends Component {
                   {{on "click" this.openDetail}}
                 >{{slide.title}}</button>
 
-                {{#if this.excerptHtml}}
-                  <p class="vr-immersive__desc">{{this.excerptHtml}}</p>
+                {{#if this.excerptText}}
+                  <p class="vr-immersive__desc">{{this.excerptText}}</p>
                 {{/if}}
 
                 <div class="vr-immersive__meta">{{this.metaLine}}</div>
@@ -2010,252 +1765,53 @@ export default class VideoRoomImmersive extends Component {
       {{! 弹幕面板：上半是发弹幕（形态 / 颜色 / 输入），下半是弹幕列表，
           整块占屏幕高度 55%，上面 45% 仍能看到画面。 }}
       {{#if this.sheetOpen}}
-        <div
-          class="vr-immersive__mask --clear"
-          {{on "click" this.closeSheet}}
-        ></div>
-        <form class="vr-immersive__dm-panel" {{on "submit" this.send}}>
-          <header class="vr-immersive__dm-panel-head">
-            <div class="vr-immersive__dm-panel-titles">
-              <span class="vr-immersive__dm-panel-title">{{i18n
-                  "video_room.danmaku"
-                }}</span>
-              <span
-                class="vr-immersive__dm-panel-count"
-              >{{this.danmakuRows.length}}</span>
-              <button
-                class="vr-immersive__dm-toggle {{if this.danmakuOn 'is-on'}}"
-                type="button"
-                {{on "click" this.toggleDanmaku}}
-              >
-                {{i18n
-                  (if
-                    this.danmakuOn
-                    "video_room.danmaku_switch_on"
-                    "video_room.danmaku_switch_off"
-                  )
-                }}
-              </button>
-            </div>
-            {{! 「定位到当前进度」从列表工具栏搬到这里：
-                它原来独占 36px 一行，而这一行平时只有它一个按钮。
-                放顶栏后省掉整行，列表多出 36px。 }}
-            <button
-              aria-label={{i18n "video_room.current_position"}}
-              class="vr-immersive__dm-locate"
-              title={{i18n "video_room.current_position"}}
-              type="button"
-              {{on "click" this.locateCurrent}}
-            >
-              {{dIcon "crosshairs"}}
-            </button>
-            <button
-              aria-label={{i18n "video_room.collapse"}}
-              class="vr-immersive__dm-close"
-              type="button"
-              {{on "click" this.closeSheet}}
-            >
-              {{dIcon "xmark"}}
-            </button>
-          </header>
-
-          <div class="vr-immersive__dm-compose">
-            <div class="vr-immersive__dm-field">
-              <span class="vr-immersive__dm-label">{{i18n
-                  "video_room.danmaku_style"
-                }}</span>
-              <div class="vr-immersive__styles">
-                {{#each this.styleOptions as |item|}}
-                  <button
-                    class="vr-immersive__chip
-                      {{if (eq item.value this.style) 'is-active'}}"
-                    type="button"
-                    {{on "click" (fn this.pickStyle item.value)}}
-                  >
-                    {{item.label}}
-                  </button>
-                {{/each}}
-              </div>
-            </div>
-
-            {{#if this.canColor}}
-              <div class="vr-immersive__dm-field">
-                <span class="vr-immersive__dm-label">{{i18n
-                    "video_room.danmaku_color"
-                  }}</span>
-                <div class="vr-immersive__colors">
-                  {{#each this.palette as |value|}}
-                    <button
-                      class="vr-immersive__swatch
-                        {{if (eq value this.color) 'is-active'}}"
-                      style={{this.swatchStyle value}}
-                      type="button"
-                      {{on "click" (fn this.pickColor value)}}
-                    ></button>
-                  {{/each}}
-                </div>
-              </div>
-            {{/if}}
-
-            <div
-              class="vr-immersive__input-row
-                {{if this.inputFocused 'is-focused'}}"
-            >
-              <span
-                class="vr-immersive__input-dot"
-                style={{this.dotStyle}}
-              ></span>
-              <input
-                class="vr-immersive__input"
-                disabled={{not this.canSend}}
-                maxlength={{this.maxLength}}
-                placeholder={{i18n "video_room.danmaku_placeholder"}}
-                type="text"
-                value={{this.draft}}
-                {{on "input" this.updateDraft}}
-                {{on "focus" this.focusDanmakuInput}}
-                {{on "blur" this.blurDanmakuInput}}
-              />
-              <button
-                class="vr-immersive__send"
-                disabled={{not this.canSubmit}}
-                type="submit"
-              >
-                {{i18n "video_room.send"}}
-              </button>
-            </div>
-          </div>
-
-          <VideoRoomDanmakuList
-            @baseUrl={{this.danmakuListBaseUrl}}
-            @getCurrentMs={{this.listCurrentMs}}
-            @onChanged={{this.reloadDanmaku}}
-            @onSeek={{this.seekTo}}
-            @open={{true}}
-            @registerControls={{this.registerListControls}}
-            @session={{this.session}}
-          />
-        </form>
+        <VideoRoomDanmakuPanel
+          @baseUrl={{this.danmakuListBaseUrl}}
+          @canColor={{this.canColor}}
+          @canSend={{this.canSend}}
+          @canSubmit={{this.canSubmit}}
+          @color={{this.color}}
+          @count={{this.danmakuRows.length}}
+          @danmakuOn={{this.danmakuOn}}
+          @draft={{this.draft}}
+          @getCurrentMs={{this.listCurrentMs}}
+          @inputFocused={{this.inputFocused}}
+          @maxLength={{this.maxLength}}
+          @onBlur={{this.blurDanmakuInput}}
+          @onChanged={{this.reloadDanmaku}}
+          @onClose={{this.closeSheet}}
+          @onFocus={{this.focusDanmakuInput}}
+          @onInput={{this.updateDraft}}
+          @onLocate={{this.locateCurrent}}
+          @onPickColor={{this.pickColor}}
+          @onPickStyle={{this.pickStyle}}
+          @onSeek={{this.seekTo}}
+          @onSubmit={{this.send}}
+          @onToggleDanmaku={{this.toggleDanmaku}}
+          @palette={{this.palette}}
+          @registerControls={{this.registerListControls}}
+          @session={{this.session}}
+          @style={{this.style}}
+          @styleOptions={{this.styleOptions}}
+        />
       {{/if}}
-
       {{#if this.detailOpen}}
-        <div class="vr-immersive__mask" {{on "click" this.closeDetail}}></div>
-        <div
-          class="vr-immersive__sheet vr-immersive__sheet--detail"
-          style={{this.detailDragStyle}}
-          {{this.detailGestures}}
-        >
-          <header class="vr-immersive__sheet-head">
-            <span>{{i18n "video_room.detail"}}</span>
-            <button type="button" {{on "click" this.closeDetail}}>{{dIcon
-                "xmark"
-              }}</button>
-          </header>
-
-          <p class="vr-immersive__detail-title">{{this.slide.title}}</p>
-          {{#if this.excerptHtml}}
-            <p
-              class="vr-immersive__detail-desc
-                {{if this.descExpanded 'is-expanded'}}"
-              {{didInsert this.measureDesc}}
-            >{{this.excerptHtml}}</p>
-            {{#if this.descLong}}
-              <button
-                class="vr-immersive__detail-more"
-                type="button"
-                {{on "click" this.toggleDesc}}
-              >
-                {{i18n
-                  (if
-                    this.descExpanded
-                    "video_room.collapse"
-                    "video_room.expand"
-                  )
-                }}
-              </button>
-            {{/if}}
-          {{/if}}
-          <div class="vr-immersive__detail-meta">{{this.metaLine}}</div>
-
-          {{#if this.otherSlides.length}}
-            <div class="vr-immersive__detail-section">
-              <span class="vr-immersive__detail-label">{{i18n
-                  "video_room.more_videos"
-                }}</span>
-              <div
-                class="vr-immersive__detail-rail"
-                {{on "scroll" this.maybeMoreDetail}}
-              >
-                {{#each this.otherSlides as |item|}}
-                  <button
-                    class="vr-immersive__detail-card"
-                    type="button"
-                    {{on "click" (fn this.goSlide item.index)}}
-                  >
-                    <span
-                      class="vr-immersive__detail-cover
-                        {{unless item.slide.cover 'is-empty'}}"
-                    >
-                      {{#if item.slide.cover}}
-                        <img alt="" loading="lazy" src={{item.slide.cover}} />
-                      {{else}}
-                        {{dIcon "play"}}
-                      {{/if}}
-                    </span>
-                    <span
-                      class="vr-immersive__detail-item-title"
-                    >{{item.slide.title}}</span>
-                  </button>
-                {{/each}}
-              </div>
-            </div>
-          {{/if}}
-        </div>
+        <VideoRoomDetailSheet
+          @body={{this.slide.body}}
+          @items={{this.otherSlides}}
+          @meta={{this.metaLine}}
+          @onClose={{this.closeDetail}}
+          @onSelect={{this.goSlide}}
+          @title={{this.slide.title}}
+        />
       {{/if}}
 
       {{#if this.collectionOpen}}
-        <div
-          class="vr-immersive__mask"
-          {{on "click" this.closeCollection}}
-        ></div>
-        <div class="vr-immersive__sheet vr-immersive__sheet--list">
-          <header class="vr-immersive__sheet-head">
-            <span>{{i18n "video_room.tab_collection"}}</span>
-            <button type="button" {{on "click" this.closeCollection}}>{{dIcon
-                "xmark"
-              }}</button>
-          </header>
-          <div class="vr-immersive__episode-list">
-            {{#each this.episodeItems as |item|}}
-              <button
-                class="vr-immersive__episode-row
-                  {{if item.active 'is-active'}}"
-                type="button"
-                {{on "click" (fn this.switchVideo item.index)}}
-              >
-                <span
-                  class="vr-immersive__episode-cover
-                    {{unless item.cover 'is-empty'}}"
-                >
-                  {{#if item.cover}}
-                    <img alt="" loading="lazy" src={{item.cover}} />
-                  {{else}}
-                    {{dIcon "play"}}
-                  {{/if}}
-                </span>
-                <span class="vr-immersive__episode-text">
-                  <span class="vr-immersive__episode-title">{{item.title}}</span>
-                  <span class="vr-immersive__episode-meta">
-                    {{i18n "video_room.episode"}}
-                    {{item.no}}
-                    ·
-                    {{item.platform}}
-                  </span>
-                </span>
-              </button>
-            {{/each}}
-          </div>
-        </div>
+        <VideoRoomCollectionSheet
+          @items={{this.episodeItems}}
+          @onClose={{this.closeCollection}}
+          @onSelect={{this.switchVideo}}
+        />
       {{/if}}
     </div>
   </template>

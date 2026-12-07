@@ -244,6 +244,8 @@
   text-decoration: none;
 }
 
+// 说明：首楼完整的 cooked HTML（与视频内页主帖一致）。
+// 收起状态限两行，点「展开」看全文（最多 40vh，超出内部滚动）。
 .vrp__desc {
   margin: 0 0 4px;
   font-size: 14px;
@@ -252,11 +254,49 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 
   &.is-expanded {
+    display: block;
     -webkit-line-clamp: initial;
     max-height: 40vh;
     overflow-y: auto;
+
+    // 滚到末尾不要再把整页带着滚
+    overscroll-behavior: contain;
+  }
+
+  // 内页正文的块级元素在画面底部这一小块里收一档，否则段落间距太大
+  p {
+    margin: 0 0 0.5em;
+  }
+
+  p:last-child {
+    margin-bottom: 0;
+  }
+
+  ul,
+  ol {
+    margin: 0 0 0.5em;
+    padding-inline-start: 1.3em;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  a {
+    color: var(--vrp-accent, var(--tertiary));
+  }
+
+  // 视频节点收掉：画面已经在上面播了，正文里再出现一次就重复了
+  video,
+  iframe,
+  .video-placeholder-container,
+  .youtube-onebox,
+  .bilibili-onebox {
+    display: none;
   }
 }
 
@@ -1690,6 +1730,8 @@ html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked video,
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .youtube-onebox,
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .lazy-video-container,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-room-hls,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-onebox,
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.onebox:has(a[href*="bilibili"]),
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.onebox:has(a[href*="youtube"]),
 // 核心把 B 站渲成 iframe.bilibili-onebox（BV 在 src 参数里）。
@@ -1703,12 +1745,12 @@ html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked iframe.
 // 播放器段收掉之后，前后两个标题段之间还留着它们各一份的 margin，
 // 看着就是每行标题之间空一格。所以紧接着的一条把相邻标题的
 // 上边距也去掉，让标题行贴着排。
-html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked > p.kpv-source-line {
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-source-line {
   display: none;
 }
 
 // 收掉播放器段后，紧跟在它后面的那段不再要额外的上边距
-html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked > p.kpv-source-line + p {
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-source-line + p {
   margin-top: 0;
 }
 
@@ -2132,5 +2174,19 @@ body:has(#reply-control.open) .vrp {
 
   &__placeholder {
     color: var(--primary-medium);
+  }
+}
+
+// 动作排里的入口（官方 post-menu-buttons DAG，不发 DOM）
+//
+// 只加两件事：
+//   1. 文字不换行、宽度随内容，避免它把整排撐出一段空白
+//   2. 与相邻按钮的间距跟核心一致（核心 .btn 自带 margin，这里不再叠）
+.video-room-immersive-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+
+  .d-button-label {
+    line-height: 1.2;
   }
 }

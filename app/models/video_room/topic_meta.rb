@@ -38,6 +38,28 @@ module ::VideoRoom
       }
     end
 
+    # 这一帖是不是视频分类里的（含子分类）。
+    #
+    # 序列化时用它决定要不要带分集：别的分类不该跟着多一段 JSON。
+    # 站点设置里两个分类都可能配（视频分类 + 允许发弹幕的分类）。
+    def self.video_category?(category_id)
+      return false if category_id.nil?
+
+      id = category_id.to_i
+      configured = [
+        SiteSetting.video_room_category.to_s,
+        SiteSetting.video_room_danmaku_categories.to_s,
+      ]
+        .flat_map { |value| value.split("|") }
+        .reject(&:blank?)
+        .map(&:to_i)
+      return false if configured.empty?
+      return true if configured.include?(id)
+
+      parent_id = ::Category.where(id: id).pick(:parent_category_id)
+      parent_id.present? && configured.include?(parent_id)
+    end
+
     # 序列化时取一条。
     #
     # 不在这里做请求级缓存：这个核心版本没有 RequestStore，
@@ -55,42 +77,33 @@ module ::VideoRoom
       end
     end
 
-    # 给前端用的摘要：保留段落，不压成一行。
+    # 「更多视频」与详情面板要显示的正文：首楼完整的 cooked。
     #
-    # 核心的 topic.excerpt 会把 \n 换成空格（TopicView#excerpt 里那句
-    # gsub(/\n/, " ")），长说明在卡片上就变成一整坨没有分段的文字。
-    # 这里从首楼 cooked 取：段落之间留换行，去掉视频节点与标签。
-    def self.excerpt_for(topic_id, limit: 600)
-      cooked =
-        DB.query_single(
-          "SELECT p.cooked FROM posts p WHERE p.topic_id = ? AND p.post_number = 1 LIMIT 1",
-          topic_id,
-        ).first
-      return nil if cooked.blank?
-
-      plain_excerpt(cooked, limit: limit)
+    # 为什么不是摘要：
+    #   核心的 topic.excerpt 会把换行压成空格，再把全文截到 255 字；
+    #   上一版这里自己截到 600 字。两种截断都会让「更多视频」看到的
+    #   内容与视频内页主帖不一致 —— 而要求是两边完全一致。
+    # 所以这里不做任何裁剪：cooked 是核心烘焙并净化过的 HTML，
+    # 前端按 HTML 渲染，段落、图片、链接、列表都跟内页一样。
+    #
+    # 传的是首楼 Post（preload 过的对象），拿不到就退回按 topic 查一次。
+    def self.body_for(post_or_topic)
+      cooked = post_cooked(post_or_topic)
+      cooked.presence
     end
 
-    def self.plain_excerpt(cooked, limit: 600)
-      text = cooked.to_s.dup
-      # 视频节点整块去掉：它们的地址不是给人读的
-      text.gsub!(%r{<div[^>]*video-placeholder-container.*?</div>}m, "")
-      text.gsub!(%r{<iframe.*?</iframe>}m, "")
-      text.gsub!(%r{<video.*?</video>}m, "")
-      # 段落边界换成真换行，浏览器才能按行显示
-      text.gsub!(%r{</p>\s*<p[^>]*>}i, "\n")
-      text.gsub!(/<br\s*\/?>/i, "\n")
-      text.gsub!(%r{</(?:div|li|h[1-6])>}i, "\n")
-      # 剩下的标签全部去掉，压缩连续空白但保留换行
-      text.gsub!(/<[^>]+>/, "")
-      text =
-        CGI.unescapeHTML(text)
-          .gsub(/[ \t]+/, " ")
-          .gsub(/ *\n */, "\n")
-          .gsub(/\n{3,}/, "\n\n")
-          .strip
-      text = text[0, limit].to_s if limit.to_i.positive?
-      text.presence
+    def self.post_cooked(post_or_topic)
+      return nil if post_or_topic.nil?
+
+      if post_or_topic.is_a?(::Post)
+        post_or_topic.cooked
+      elsif post_or_topic.is_a?(::Topic)
+        post_or_topic.first_post&.cooked ||
+          DB.query_single(
+            "SELECT cooked FROM posts WHERE topic_id = ? AND post_number = 1 LIMIT 1",
+            post_or_topic.id,
+          ).first
+      end
     end
   end
 end

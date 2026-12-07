@@ -36,8 +36,10 @@ after_initialize do
   require_relative "lib/video_room/permissions"
   require_relative "app/models/video_room/topic_meta"
   require_relative "lib/video_room/topic_meta_parser"
+  require_relative "lib/video_room/topic_extension"
   require_relative "app/models/video_room/episode"
   require_relative "lib/video_room/episode_sync"
+  require_relative "lib/video_room/source_line"
   require_relative "lib/video_room/cover_fetcher"
   require_relative "app/jobs/regular/video_room_fetch_cover"
 
@@ -48,31 +50,50 @@ after_initialize do
   # 不再读 kpann-video-page 留下的 topic_custom_fields：
   # 那份数据跟着别人的插件生命周期走，那个插件一关就没人写也没人序列化。
   #
-  # 批量预加载：一页 30 条帖子逐条查就是 30 次 SQL，
-  # 这里按 topic_id 一次性取回来，序列化时只查内存。
+  # 预加载：一页 30 条帖子逐条查就是 30 次 SQL。
+  # 用官方的 register_topic_preloader_associations 挂 has_one 关联，
+  # 核心在 TopicList 里一次 preload 完，序列化时只读内存。
   add_to_serializer(:topic_list_item, :video_room_meta) do
-    ::VideoRoom::TopicMeta.payload_for(object.id)
+    meta = object.video_room_topic_meta
+    meta&.payload
   end
 
   add_to_serializer(:topic_view, :video_room_meta) do
-    ::VideoRoom::TopicMeta.payload_for(object.topic.id)
+    object.topic.video_room_topic_meta&.payload
   end
 
-  # 摘要：核心的 topic.excerpt 会把换行压成空格（TopicView#excerpt 里
-  # gsub(/\n/, " ")），沉浸式那张卡上就变成一整坨没有分段的文字。
-  # 这里给一份保留段落结构的纯文本：按 </p> 断行，去标签、还原实体。
-  add_to_serializer(:topic_list_item, :video_room_excerpt) do
-    ::VideoRoom::TopicMeta.excerpt_for(object.id)
+  # 「更多视频」与详情面板的正文。
+  #
+  # 不用核心的 topic.excerpt（它把换行压成空格、并且截到 255 字），
+  # 也不再用自己截到 600 字的纯文本：这里直接给首楼 **完整的 cooked**，
+  # 前一秒说明「与视频内页主帖完全一致」，后一秒又截一刀就对不上了。
+  # cooked 是核心已经烘焙好的 HTML（含净化），前端按 HTML 渲染。
+  add_to_serializer(:topic_list_item, :video_room_body) do
+    ::VideoRoom::TopicMeta.body_for(object.first_post)
   end
 
-  add_to_serializer(:topic_view, :video_room_excerpt) do
-    ::VideoRoom::TopicMeta.excerpt_for(object.topic.id)
+  add_to_serializer(:topic_view, :video_room_body) do
+    # topic_view 的 object 是 TopicView，没有 first_post；首楼在它的 topic 上。
+    ::VideoRoom::TopicMeta.body_for(object.topic.first_post)
   end
 
   # 每一集的标题与封面（B 站 iframe 自己不带这两样，只能服务端补）。
   add_to_serializer(:topic_view, :video_room_episodes) do
-    ::VideoRoom::Episode.payloads_for(object.topic.id)
+    ::VideoRoom::Episode.payloads_for(object.topic)
   end
+
+  # 列表里也要能一次拿到分集：沉浸式切屏时合集入口要立刻能显示「1/4」，
+  # 不必先等 /t/<id>.json。只在视频分类下发，别的分类不增加响应体积。
+  add_to_serializer(
+    :topic_list_item,
+    :video_room_episodes,
+    include_condition: -> { ::VideoRoom::TopicMeta.video_category?(object.category_id) },
+  ) { ::VideoRoom::Episode.payloads_for(object) }
+
+  # 预加载：列表一页 30 条，逐条查 TopicMeta 就是 30 次 SQL。
+  # 官方口子是 register_topic_preloader_associations（discourse-solved 也是这么挂的）。
+  register_topic_preloader_associations(:video_room_topic_meta)
+  ::Topic.prepend(::VideoRoom::TopicExtension)
 
   # 用户被彻底删除时，把他在弹幕里留下的内容一起软删。
   #
@@ -120,6 +141,9 @@ after_initialize do
     # 视频帖的首楼烘焙完成时，顺手把封面与平台算出来落库。
     # 放在这里而不是每次请求现算：一页 30 条帖子现算就是 30 次 HTML 解析。
     next if post.post_number != 1
+
+    # 先打标记，再解析：sync! 只读不改 doc，顺序上先标记能让落库的 HTML 与正文一致
+    ::VideoRoom::SourceLine.mark!(doc)
 
     ::VideoRoom::TopicMetaParser.sync!(topic, doc.to_html)
     ::VideoRoom::EpisodeSync.sync!(topic, doc.to_html)

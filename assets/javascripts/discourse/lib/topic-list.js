@@ -22,10 +22,74 @@ export function coverUrl(url) {
     return null;
   }
 }
+/**
+ * 站内媒体地址的归一化。
+ *
+ * 与 video-sources.js 里那条 mediaUrl 同一套判据：只认路径扩展名，
+ * 相对地址补成本站绝对地址（老帖子里是 /kpann-hls/index.m3u8 这种），
+ * 站外原样保留。服务端存的 video_id 可能是完整的（<video src> 那种）
+ * 也可能是相对路径（<a href> 那种），这里统一收口。
+ */
+function mediaSrc(value) {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value, window.location.origin);
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * 服务端给的分集清单 → 前端播放器要的结构。
+ *
+ * 字段名对齐 videoSources 的输出（kind / videoId / title / cover / src / embed），
+ * 这样合集抽屉与换集只认一套结构，不用判断数据是从正文解析来的还是接口给的。
+ */
+export function mapEpisodes(list) {
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const base =
+    typeof window !== "undefined" ? window.location.origin : "";
+
+  return list.map((episode) => {
+    const kind = episode.kind;
+    let embed = null;
+    if (kind === "youtube" && episode.video_id) {
+      embed =
+        "https://www.youtube-nocookie.com/embed/" +
+        episode.video_id +
+        "?rel=0&enablejsapi=1&origin=" +
+        encodeURIComponent(base);
+    } else if (kind === "bilibili" && episode.video_id) {
+      const param = String(episode.video_id).startsWith("av")
+        ? "aid=" + String(episode.video_id).slice(2)
+        : "bvid=" + episode.video_id;
+      embed =
+        "https://player.bilibili.com/player.html?" + param + "&autoplay=0";
+    }
+
+    return {
+      kind,
+      // 站内视频：video_id 存的就是播放地址（服务端按同一套判据解析出来的），
+      // 直接当 src 用；跨域源 videoId 是平台自身的号，走 embed。
+      videoId: kind === "file" ? null : episode.video_id,
+      title: episode.title || null,
+      // 封面走同一个归一化：站内 uploads 换成本站 origin，站外原样保留
+      cover: coverUrl(episode.cover),
+      duration: episode.duration_seconds ?? null,
+      src: kind === "file" ? mediaSrc(episode.video_id) : null,
+      embed,
+    };
+  });
+}
 
 /**
  * @param {object} payload /c/<id>.json 的返回
- * @param {{withExcerpt?: boolean}} options 沉浸式要多带摘要与作者，右栏列表不需要
+ * @param {{withExcerpt?: boolean}} options 沉浸式要多带正文与作者，右栏列表不需要
  */
 export default function mapTopics(payload, { withExcerpt = false } = {}) {
   const users = new Map((payload?.users || []).map((user) => [user.id, user]));
@@ -33,6 +97,7 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
   return (payload?.topic_list?.topics || []).map((topic) => {
     const poster = topic.posters?.[0];
     const user = poster ? users.get(poster.user_id) : null;
+    const episodes = mapEpisodes(topic.video_room_episodes);
     const base = {
       id: topic.id,
       slug: topic.slug,
@@ -40,10 +105,11 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
       // 封面优先读插件抓的（video_room_meta.cover_url），
       // 核心的 image_url 只作回退：视频帖的封面不是首楼图片，
       // 是 B 站接口 / YouTube 固定地址那张。
-      cover: coverUrl(
-        topic.video_room_meta?.cover_url || topic.image_url
-      ),
+      cover: coverUrl(topic.video_room_meta?.cover_url || topic.image_url),
       views: topic.views || 0,
+      // 服务端按集整理好的那份（带标题与封面）。列表里就带上，
+      // 沉浸式切屏时合集入口能立刻显示「1/4」，不用等 /t/<id>.json。
+      episodes,
     };
 
     if (!withExcerpt) {
@@ -59,8 +125,9 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
 
     return {
       ...base,
-      // 优先读插件给的摘要（保留段落换行）；核心的 topic.excerpt
-      // 会把换行压成空格，长说明在卡片上变成一整坨。
+      // 「更多视频」的说明要跟视频内页主帖一致：服务端给的是首楼完整的 cooked
+      // （不截断、不压平换行）。老接口没有这个字段时才退回摘要。
+      body: topic.video_room_body || null,
       excerpt: topic.video_room_excerpt || topic.excerpt || "",
       likes: topic.like_count || 0,
       replies: Math.max(0, (topic.posts_count || 1) - 1),

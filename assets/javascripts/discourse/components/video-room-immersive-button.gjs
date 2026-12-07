@@ -2,17 +2,23 @@ import Component from "@glimmer/component";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import { service } from "@ember/service";
-import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 
 /**
  * 动作排里的「沉浸」入口（走官方 post-menu-buttons DAG，不插 DOM）。
  *
- * 只在视频分类的首楼出现；PC 与手机都有，点了进整屏沉浸页并从这一帖开始。
+ * 只在视频分类的首楼出现。跳到哪里由设备决定（与站内两条入口的分工一致）：
+ *   PC      → /video-room          桌面双栏播放页
+ *   手机/平板 → /video-room/immersive  整屏沉浸页
+ *
+ * 用 capabilities 判设备，不用窗口宽度：官方在 <html> 上挂
+ * discourse-touch / discourse-no-touch（instance-initializers/sniff-capabilities.js），
+ * 而 site.mobileView 已废弃。按宽度判会让手机横屏（1280×577）被当成 PC。
  */
 export default class VideoRoomImmersiveButton extends Component {
   @service siteSettings;
   @service router;
+  @service capabilities;
 
   get topic() {
     return this.args.post?.topic;
@@ -32,8 +38,19 @@ export default class VideoRoomImmersiveButton extends Component {
     return !!configured && configured === categoryId;
   }
 
+  // 手机上叫「沉浸式」，PC 上它进的是整屏播放页，不是沉浸式。
+  get label() {
+    return this.capabilities.touch
+      ? i18n("video_room.open_immersive")
+      : i18n("video_room.open_room");
+  }
+
+  get routeName() {
+    return this.capabilities.touch ? "video-room-immersive" : "video-room";
+  }
+
   get href() {
-    return "/video-room/immersive?topic=" + this.topic?.id;
+    return `/${this.routeName === "video-room" ? "video-room" : "video-room/immersive"}?topic=${this.topic?.id}`;
   }
 
   // 带上「当前正在看的那一集」：集数只有播放器知道（它写在 .kpv[data-video-index] 上），
@@ -47,7 +64,7 @@ export default class VideoRoomImmersiveButton extends Component {
     if (index > 0) {
       queryParams.v = index;
     }
-    this.router.transitionTo("video-room-immersive", { queryParams });
+    this.router.transitionTo(this.routeName, { queryParams });
   }
 
   <template>
@@ -55,11 +72,10 @@ export default class VideoRoomImmersiveButton extends Component {
       <a
         class="btn btn-flat video-room-immersive-btn"
         href={{this.href}}
-        title={{i18n "video_room.open_immersive"}}
+        title={{this.label}}
         {{on "click" this.open}}
       >
-        {{dIcon "mobile-screen"}}
-        <span class="d-button-label">{{i18n "video_room.open_immersive"}}</span>
+        <span class="d-button-label">{{this.label}}</span>
       </a>
     {{/if}}
   </template>
