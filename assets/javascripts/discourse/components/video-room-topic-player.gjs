@@ -392,6 +392,15 @@ export default class VideoRoomTopicPlayer extends Component {
   markPage(element) {
     this.element = element;
     document.body.classList.add("vr-topic-player");
+    // 正文里「整段只有一条播放地址」的段落要收掉，否则播放器下面还挂着一份。
+    //
+    // 服务端烘焙时（post_process_cooked）本来会打 kpv-source-line 标记，
+    // 但那只在帖子保存时跑一次；老帖子早就烘焙完了，标记永远不会出现。
+    // 所以在挂载时自己标一遍：只按「去掉链接后没有文字」判断，
+    // 带说明文字的段落一个字都不动。
+    // 等一帧：markPage 触发时首楼正文可能还没渲染完，
+    // 这时 querySelector 拿不到那些段落，标记就会漏。
+    window.requestAnimationFrame(() => this.#markSourceLines());
     this.fsHandler ||= () => this.syncBiliFullscreenState();
     document.addEventListener("fullscreenchange", this.fsHandler);
     document.addEventListener("webkitfullscreenchange", this.fsHandler);
@@ -825,6 +834,55 @@ export default class VideoRoomTopicPlayer extends Component {
       return `https://player.bilibili.com/player.html?${param}&high_quality=1&autoplay=0`;
     }
     return null;
+  }
+
+  // 把「整段只有播放地址」的段落标出来，交给 CSS 收掉。
+  // 判据与后端 VideoHosts.video_source? 一致：去掉 <a> 之后没有文字，
+  // 且链接都是媒体文件/站内视频地址。
+  #markSourceLines() {
+    const cooked = document.querySelector(
+      ".post-stream .topic-post:first-of-type .cooked",
+    );
+    if (!cooked) {
+      return;
+    }
+
+    const mediaFile = /\.(mp4|webm|m4v|mov|ogv|m3u8)$/i;
+
+    const isVideoHref = (href) => {
+      if (!href) {
+        return false;
+      }
+      try {
+        const url = new URL(href, window.location.origin);
+        return mediaFile.test(url.pathname);
+      } catch {
+        return false;
+      }
+    };
+
+    cooked.querySelectorAll(":scope > p").forEach((paragraph) => {
+      // 只有 iframe / video / onebox 的段落：这些是播放器本体，不是说明文字
+      const hasVideoNode = !!paragraph.querySelector(
+        "iframe, video, .youtube-onebox, .video-placeholder-container",
+      );
+      if (hasVideoNode) {
+        paragraph.classList.add("kpv-source-line");
+        return;
+      }
+
+      const anchors = [...paragraph.querySelectorAll("a[href]")];
+      if (anchors.length === 0) {
+        return;
+      }
+
+      const clone = paragraph.cloneNode(true);
+      clone.querySelectorAll("a").forEach((a) => a.remove());
+      const remainder = clone.textContent.replace(/\s+/g, " ").trim();
+      if (remainder === "" && anchors.every((a) => isVideoHref(a.getAttribute("href")))) {
+        paragraph.classList.add("kpv-source-line");
+      }
+    });
   }
 
   #mountPlayer(build) {

@@ -117,29 +117,6 @@ after_initialize do
       next
     end
 
-    doc
-      .css("p")
-      .each do |paragraph|
-        without_links = paragraph.dup
-        without_links.css("a").remove
-        remainder = without_links.text.to_s.strip
-
-        pure_source =
-          if paragraph.css("a[href]").any?
-            remainder.blank? &&
-              paragraph
-                .css("a[href]")
-                .map { |anchor| anchor["href"] }
-                .all? { |href| VideoRoom::VideoHosts.video_source?(href) }
-          else
-            VideoRoom::VideoHosts.video_source?(remainder)
-          end
-
-        next unless pure_source
-
-        paragraph["class"] = [paragraph["class"], "kpv-source-line"].compact.join(" ")
-      end
-
     # 视频帖的首楼烘焙完成时，顺手把封面与平台算出来落库。
     # 放在这里而不是每次请求现算：一页 30 条帖子现算就是 30 次 HTML 解析。
     next if post.post_number != 1
