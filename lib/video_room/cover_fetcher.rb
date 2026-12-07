@@ -140,11 +140,14 @@ module ::VideoRoom
       # UploadCreator 按 sha1 去重，会直接返回一条已存在的记录。
       # 如果那条记录的文件早被清理掉了，拿回来还是空地址，
       # 所以先把它删掉，让下面重新落一份文件。
+      # 用 delete 而不是 destroy：destroy 走回调、记录还在，
+      # UploadCreator 再次按 sha1 去重时会把这条「有记录没文件」的旧记录
+      # 直接返回，文件于是一直补不回来（实测就是这样卡住的）。
       sha1 = Digest::SHA1.hexdigest(body)
       stale = ::Upload.find_by(sha1: sha1)
       if stale && !local_file_present?(stale.url)
-        stale.destroy
-        stale = nil
+        ::UploadReference.where(upload_id: stale.id).delete_all
+        stale.delete
       end
 
       # 文件名固定，同一帖 / 同一支视频重复跑不会产生第二份
@@ -166,6 +169,11 @@ module ::VideoRoom
       file.close
       tmp.unlink
 
+      # UploadCreator 按 sha1 去重时直接返回已有记录，不检查文件还在不在。
+      # 记录在、文件没了的时候它会把这个空壳返回来，封面就永远补不上。
+      # 所以这里自己保证「有记录就有文件」。
+      ensure_file!(created, body)
+
       # 必须挂到帖子上。不挂的话它就是「孤儿上传」，
       # Discourse 的清理任务会把文件删掉，只留下一条指向空文件的地址。
       attach_to_post(created, post)
@@ -176,6 +184,20 @@ module ::VideoRoom
         "[video-room] cover upload failed for #{key || @meta&.topic_id}: #{e.message}",
       )
       nil
+    end
+
+    # 去重返回的记录可能没有文件：把刚下载的字节写回去。
+    def ensure_file!(upload, body)
+      return if upload.nil? || body.blank?
+
+      path = Discourse.store.path_for(upload)
+      return if path.blank? || File.exist?(path)
+
+      FileUtils.mkdir_p(File.dirname(path))
+      File.binwrite(path, body)
+      upload.update_columns(filesize: body.bytesize, url: upload.url)
+    rescue StandardError => e
+      Rails.logger.warn("[video-room] cover file write failed: #{e.message}")
     end
 
     def local_file_present?(url)
