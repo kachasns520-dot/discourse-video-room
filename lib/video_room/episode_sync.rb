@@ -250,21 +250,54 @@ module ::VideoRoom
         return heading&.text&.squeeze(" ")&.strip&.presence
       end
 
+      # 形态一：标题与 iframe 在同一个 <p> 里（中间用 <br> 隔开）
       paragraph = node.ancestors("p").first
-      return nil if paragraph.nil?
+      if paragraph
+        parts = []
+        paragraph.children.each do |child|
+          break if child == node || child.ancestors.include?(node)
+          break if child.name == "iframe"
 
-      parts = []
-      paragraph.children.each do |child|
-        break if child == node || child.ancestors.include?(node)
-        break if child.name == "iframe"
+          text = child.text.to_s.strip
+          parts << text if text.present?
+        end
 
-        text = child.text.to_s.strip
-        parts << text if text.present?
+        label = clean_label(parts.join(" "))
+        return label if label.present?
       end
 
-      label = parts.join(" ").squeeze(" ").strip
-      # 去掉开头的编号（01 / 1. / ① 之类），保留团体与曲名
-      label.sub(/\A(?:\d{1,2}[.\s]*|[①-⑳]\s*)/, "").presence
+      # 形态二：标题自己占一个 <p>，iframe 在下一个兄弟 <p> 里。
+      # 帖子常见的写法是「17 CORTIS · …」一行、下一行才是播放器，
+      # 这时 ancestors("p") 拿到的是包着 iframe 的那个空段落 —— 找不到标题。
+      # 因此往前找最近的一个「有文字、且不是播放器 / 不是日期小标题」的兄弟块。
+      sibling_label(node)
+    end
+
+    # 往前找最近一个纯文字兄弟块当标题。
+    def sibling_label(node)
+      block = node.ancestors("p, div").first || node
+      cursor = block
+      6.times do
+        cursor = cursor.previous_element
+        break if cursor.nil?
+
+        next if cursor.at_css("iframe, video, .onebox, img")
+        next if cursor["class"].to_s.match?(/onebox|lazy-video|video-placeholder/)
+
+        text = cursor.text.to_s.squeeze(" ").strip
+        next if text.blank?
+        # 「12月6日 第二天」这类是分组小标题，不是某一集的标题
+        next if text.match?(/\A\d{1,2}月\d{1,2}日/)
+
+        label = clean_label(text)
+        return label if label.present?
+      end
+      nil
+    end
+
+    # 去掉开头的编号（01 / 1. / ① 之类），保留团体与曲名。
+    def clean_label(text)
+      text.to_s.squeeze(" ").strip.sub(/\A(?:\d{1,2}[.\s]*|[①-⑳]\s*)/, "").presence
     end
   end
 end
