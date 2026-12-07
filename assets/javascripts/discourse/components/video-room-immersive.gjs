@@ -506,12 +506,16 @@ export default class VideoRoomImmersive extends Component {
       this.leaveToTopic();
     };
     window.addEventListener("popstate", this.popHandler);
-    // 先垫一条同地址的历史，这样按返回一定能被我们接住。
-    window.history.pushState(
-      { videoRoomImmersive: true },
-      "",
-      window.location.href
-    );
+    // 只在前面没有任何站内历史时才垫一条（例如直接打开这个地址、刷新）。
+    // 平时不垫：多垫一条会让历史里留下两个沉浸页条目，
+    // 从内页再按返回就又弹回沉浸页——那正是要修掉的行为。
+    if (window.history.length <= 1) {
+      window.history.pushState(
+        { videoRoomImmersive: true },
+        "",
+        window.location.href
+      );
+    }
   }
 
   removePopHandler() {

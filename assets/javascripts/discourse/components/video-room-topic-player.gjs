@@ -359,7 +359,10 @@ export default class VideoRoomTopicPlayer extends Component {
       this.router.replaceWith(this.categoryListPath);
     };
     window.addEventListener("popstate", this.backHandler);
-    window.history.pushState({ videoRoomTopic: true }, "", window.location.href);
+    // 同上：只有前面没有站内历史时才垫一条，避免历史里多出重复条目。
+    if (window.history.length <= 1) {
+      window.history.pushState({ videoRoomTopic: true }, "", window.location.href);
+    }
   }
 
   removeBackGuard() {
