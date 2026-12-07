@@ -6,13 +6,18 @@
  */
 
 // 站内封面可能写成 //localhost:3000/... 这种旧主机名，交给浏览器会变成破图。
+// 站外地址（YouTube 的 i.ytimg.com）必须原样保留：之前一律拼成本站 origin，
+// 结果是 /vi/xxx.jpg 这种 404 地址，卡片全变空块。
 export function coverUrl(url) {
   if (!url) {
     return null;
   }
   try {
     const parsed = new URL(url, window.location.origin);
-    return window.location.origin + parsed.pathname + parsed.search;
+    if (parsed.origin === window.location.origin) {
+      return parsed.origin + parsed.pathname + parsed.search;
+    }
+    return parsed.toString();
   } catch {
     return null;
   }
@@ -32,7 +37,12 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
       id: topic.id,
       slug: topic.slug,
       title: topic.title,
-      cover: coverUrl(topic.image_url),
+      // 封面优先读插件抓的（video_room_meta.cover_url），
+      // 核心的 image_url 只作回退：视频帖的封面不是首楼图片，
+      // 是 B 站接口 / YouTube 固定地址那张。
+      cover: coverUrl(
+        topic.video_room_meta?.cover_url || topic.image_url
+      ),
       views: topic.views || 0,
     };
 
