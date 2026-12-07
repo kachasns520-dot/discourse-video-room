@@ -26,10 +26,22 @@ module ::VideoRoom
     # 只有 B 站要抓：YouTube 的 hqdefault 是固定地址（解析时就写好），
     # 站内视频的 poster 就在正文里。已经有地址的一律不重抓。
     def cover_missing?
-      return false if cover_url.present?
       return false unless kind == "bilibili"
+      return false if video_id.blank?
 
-      video_id.present?
+      cover_url.blank? || !cover_file_present?
+    end
+
+    # 数据库里有地址不等于图还在。
+    #
+    # 上传给 UploadCreator 之后如果没挂到任何帖子上，Discourse 的清理任务
+    # 会把它当孤儿删掉，只留下一条指向空文件的地址（表现为封面黑块）。
+    # 所以判断「缺封面」必须看文件在不在，不能只看字段空不空。
+    def cover_file_present?
+      return false if cover_url.blank?
+      return true if cover_url.start_with?("http")
+
+      File.exist?(File.join(Rails.root, "public", cover_url))
     end
 
     # 序列化给前端的那一份。字段名与前端 videoSources 的结构对齐。

@@ -35,8 +35,8 @@ module ::VideoRoom
     # 和 fetch! 的区别是不能复用 TopicMeta：
     # 一份合集里每一集是不同视频，封面各不相同，
     # 只抓帖子级那一张会让整排封面长得一样。
-    def self.fetch_for_video!(kind:, video_id:)
-      new(nil).fetch_for!(kind: kind, video_id: video_id)
+    def self.fetch_for_video!(kind:, video_id:, post: nil)
+      new(nil).fetch_for!(kind: kind, video_id: video_id, post: post)
     end
 
     def initialize(meta = nil)
@@ -64,7 +64,7 @@ module ::VideoRoom
     end
 
     # 单独一集的封面。file（本站上传的视频）没有外部封面可取，返回 nil。
-    def fetch_for!(kind:, video_id:)
+    def fetch_for!(kind:, video_id:, post: nil)
       pic_url =
         case kind.to_s
         when "bilibili"
@@ -74,7 +74,7 @@ module ::VideoRoom
         end
       return nil if pic_url.blank?
 
-      upload(pic_url, key: episode_key(kind: kind, video_id: video_id))
+      upload(pic_url, key: episode_key(kind: kind, video_id: video_id), post: post)
     end
 
     private
@@ -130,9 +130,19 @@ module ::VideoRoom
     end
 
     # 下载并存进 uploads。文件名固定，同一帖重复跑不会产生第二份。
-    def upload(pic_url, key: nil)
+    def upload(pic_url, key: nil, post: nil)
       body = http_get_binary(pic_url)
       return nil if body.blank?
+
+      # UploadCreator 按 sha1 去重，会直接返回一条已存在的记录。
+      # 如果那条记录的文件早被清理掉了，拿回来还是空地址，
+      # 所以先把它删掉，让下面重新落一份文件。
+      sha1 = Digest::SHA1.hexdigest(body)
+      stale = ::Upload.find_by(sha1: sha1)
+      if stale && !local_file_present?(stale.url)
+        stale.destroy
+        stale = nil
+      end
 
       # 文件名固定，同一帖 / 同一支视频重复跑不会产生第二份
       name = key.presence || @meta&.topic_id || "episode"
@@ -153,12 +163,32 @@ module ::VideoRoom
       file.close
       tmp.unlink
 
+      # 必须挂到帖子上。不挂的话它就是「孤儿上传」，
+      # Discourse 的清理任务会把文件删掉，只留下一条指向空文件的地址。
+      attach_to_post(created, post)
+
       created&.url
     rescue StandardError => e
       Rails.logger.warn(
         "[video-room] cover upload failed for #{key || @meta&.topic_id}: #{e.message}",
       )
       nil
+    end
+
+    def local_file_present?(url)
+      return false if url.blank?
+      return true if url.start_with?("http")
+
+      File.exist?(File.join(Rails.root, "public", url))
+    end
+
+    def attach_to_post(upload, post)
+      return if upload.nil? || post.nil?
+      return if ::UploadReference.exists?(upload_id: upload.id, target: post)
+
+      ::UploadReference.create!(upload: upload, target: post)
+    rescue StandardError => e
+      Rails.logger.warn("[video-room] cover reference failed: #{e.message}")
     end
 
     def http_get(url, ua:)

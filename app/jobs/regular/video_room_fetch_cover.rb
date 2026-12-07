@@ -31,12 +31,14 @@ module ::Jobs
       episodes =
         ::VideoRoom::Episode.where(topic_id: topic_id).order(:position).to_a
       missing = episodes.select(&:cover_missing?).first(BATCH_SIZE)
+      post = ::Post.find_by(topic_id: topic_id, post_number: 1)
 
       missing.each do |episode|
         cover =
           ::VideoRoom::CoverFetcher.fetch_for_video!(
             kind: episode.kind,
             video_id: episode.video_id,
+            post: post,
           )
         next if cover.blank?
 

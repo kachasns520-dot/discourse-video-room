@@ -41,9 +41,12 @@ module ::VideoRoom
 
       # 这里必须写全 ::VideoRoom::Episode：apply_cover! 是普通类方法，
       # 裸写 where 在 ActiveRecord 子类里才有，在这个类里会 NoMethodError。
-      ::VideoRoom::Episode.where(topic_id: topic_id, video_id: video_id).where(
-        cover_url: [nil, ""],
-      ).update_all(cover_url: cover_url, updated_at: Time.zone.now)
+      # 不做「只填空值」的限制：地址可能还在、文件已经被清理掉了，
+      # 那种坏地址也必须能覆盖。任务侧只会对 cover_missing? 的集调用本方法。
+      ::VideoRoom::Episode.where(topic_id: topic_id, video_id: video_id).update_all(
+        cover_url: cover_url,
+        updated_at: Time.zone.now,
+      )
     end
 
     def initialize(topic, cooked)
