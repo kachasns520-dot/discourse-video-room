@@ -695,6 +695,7 @@ export default class VideoRoomImmersive extends Component {
       params.set("v", String(this.slideVideoIndex));
     }
     window.history.replaceState(null, "", "?" + params.toString());
+    this.#rememberExitTarget(slide);
   }
 
   // 列表里删完 / 举报完要重新拉一遍，面板里的行才会跟着变
@@ -1150,6 +1151,7 @@ export default class VideoRoomImmersive extends Component {
     // 按返回时 Ember 自己也在处理同一个 popstate（跳回进来那一页），
     // 两条跳转抢同一条历史。我们这条被它挤掉时整页跳过去，保证落到对应内页。
     this.router.replaceWith(path).catch(() => window.location.replace(path));
+    this.#forgetExitTarget();
   }
 
   // 一集播完，自动接同一合集里的下一集。
@@ -1387,6 +1389,32 @@ export default class VideoRoomImmersive extends Component {
 
   // 屏幕上正在显示的那一屏：按每屏自己的位置比，不用「轨道高度 × 序号」。
   // 手机地址栏伸缩时轨道高和单屏高不一定相等，乘出来会偏好几屏。
+  // 整页加载进来的沉浸页收不到 popstate（返回是换文档），所以把「屏幕上是哪一帖」
+  // 和「进来时是哪一帖」留在会话里：落回那一帖后由帖子页把它换回来。
+  #rememberExitTarget(slide) {
+    try {
+      sessionStorage.setItem(
+        "video-room:exit-target",
+        JSON.stringify({
+          path: "/t/" + slide.slug + "/" + slide.id,
+          id: slide.id,
+          fromId: this.args.model?.initialTopic || null,
+          at: Date.now(),
+        })
+      );
+    } catch {
+      // 隐私模式下 sessionStorage 可能不可用，不影响正常返回
+    }
+  }
+
+  #forgetExitTarget() {
+    try {
+      sessionStorage.removeItem("video-room:exit-target");
+    } catch {
+      // 同上
+    }
+  }
+
   #slideOnScreen() {
     const track = this.track;
     if (!track || !track.children.length) {

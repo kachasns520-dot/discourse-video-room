@@ -344,6 +344,33 @@ export default class VideoRoomTopicPlayer extends Component {
       : `/c/${id}`;
   }
 
+  // 从沉浸页整页返回时收不到 popstate（那是换文档），浏览器会落回「进来时那一帖」。
+  // 沉浸页把「当时屏幕上是哪一帖」存在会话里，这里把它换回来。
+  // 只认「正好落回进来那一帖」+ 一分钟内，正常点进别的帖子不受影响。
+  restoreExitTarget() {
+    let saved;
+    try {
+      saved = JSON.parse(
+        sessionStorage.getItem("video-room:exit-target") || "null"
+      );
+      sessionStorage.removeItem("video-room:exit-target");
+    } catch {
+      return;
+    }
+
+    if (!saved?.path || !saved.fromId || Date.now() - saved.at > 60000) {
+      return;
+    }
+
+    // 只比 id：中文 slug 在地址里是百分号编码的，直接比字符串永远对不上。
+    const currentId = window.location.pathname.split("/").pop();
+    if (String(saved.fromId) !== currentId || String(saved.id) === currentId) {
+      return;
+    }
+
+    this.router.replaceWith(saved.path);
+  }
+
   // 从视频内页按返回，一律回到视频分类的列表页。
   //
   // 为什么需要这条：沉浸页里滑到第 N 个视频再返回，落的是第 N 个视频的内页；
@@ -431,6 +458,7 @@ export default class VideoRoomTopicPlayer extends Component {
     this.element = element;
     document.body.classList.add("vr-topic-player");
     this.installBackGuard();
+    this.restoreExitTarget();
     // 正文里「整段只有一条播放地址」的段落由服务端标记（VideoRoom::SourceLine）。
     // 这里不再事后扫描 DOM：标记跟着 cooked 一起落库，前端只需要一条 CSS 按 class 收掉。
     this.fsHandler ||= () => this.syncBiliFullscreenState();
