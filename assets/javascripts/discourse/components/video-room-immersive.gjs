@@ -1140,9 +1140,16 @@ export default class VideoRoomImmersive extends Component {
   // 目标地址是「当前这一屏」对应的帖子内页（滑到第几个视频就回第几个）。
   // 用 replace 是因为沉浸页那条历史本来就该被这条内页顶掉：
   // 顶掉之后，从内页再按返回才会落到分类列表，而不是又弹回沉浸页。
+  //
+  // 目标按屏幕位置现算，不读 currentIndex：换屏要等滚动停稳（120ms 防抖）
+  // 才更新它，手指刚离屏就按返回时它还是上一次的值，退回去就成了进来时那一帖。
   leaveToTopic() {
-    const path = this.topicPath;
-    this.router.replaceWith(path || "discovery");
+    const slide = this.#slideOnScreen() || this.slide;
+    const path = slide ? "/t/" + slide.slug + "/" + slide.id : "discovery";
+
+    // 按返回时 Ember 自己也在处理同一个 popstate（跳回进来那一页），
+    // 两条跳转抢同一条历史。我们这条被它挤掉时整页跳过去，保证落到对应内页。
+    this.router.replaceWith(path).catch(() => window.location.replace(path));
   }
 
   // 一集播完，自动接同一合集里的下一集。
@@ -1376,6 +1383,29 @@ export default class VideoRoomImmersive extends Component {
       () => this.#restoreIndex(element, index, attempt + 1),
       100
     );
+  }
+
+  // 屏幕上正在显示的那一屏：按每屏自己的位置比，不用「轨道高度 × 序号」。
+  // 手机地址栏伸缩时轨道高和单屏高不一定相等，乘出来会偏好几屏。
+  #slideOnScreen() {
+    const track = this.track;
+    if (!track || !track.children.length) {
+      return null;
+    }
+
+    const top = track.scrollTop;
+    let nearest = null;
+    let nearestGap = Infinity;
+
+    [...track.children].forEach((element, position) => {
+      const gap = Math.abs(element.offsetTop - top);
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = Number(element.dataset.index ?? position);
+      }
+    });
+
+    return this.slides[nearest] || null;
   }
 
   // 真正切到某一屏：只在滚动停稳之后调，避免翻页途中把正在播的视频换掉。
