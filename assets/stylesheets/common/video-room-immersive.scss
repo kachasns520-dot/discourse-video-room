@@ -1428,3 +1428,15 @@ body:has(#reply-control.open)
 body:has(#reply-control.open) .vr-immersive {
   z-index: 300;
 }
+
+// 「更多视频」上面那段正文和视频内页用的是同一份 cooked：
+// 整段只有播放地址的那一行在视频页被收掉了，这里也要收，
+// 否则收掉的那一行还留着上下边距，两行字之间看起来空一格。
+.vr-immersive__detail-body .kpv-source-line {
+  display: none;
+}
+
+.vr-immersive__detail-body
+  > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure):has(+ .kpv-source-line) {
+  margin-bottom: 0;
+}
