@@ -2190,3 +2190,43 @@ body:has(#reply-control.open) .vrp {
     line-height: 1.2;
   }
 }
+
+// 地址行被收掉之后，它前面那一段还留着自己的下边距，两段之间看起来还是一条空行。
+// 把「后面紧跟地址行」的那一段的下边距一起收掉。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure):has(+ .kpv-source-line) {
+  margin-bottom: 0;
+}
+
+// 首楼正文太长时先收起（约 8 行）。展开按钮由官方 outlet 渲染在正文后面，
+// 只有真的超出、并且是视频分类首楼时才显示。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked.kpv-post-clamped {
+  max-height: 12.8em;
+  overflow: hidden;
+}
+
+.kpv-post-more {
+  margin: var(--space-1) 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tertiary);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
