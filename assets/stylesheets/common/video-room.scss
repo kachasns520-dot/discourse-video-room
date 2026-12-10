@@ -1,0 +1,2253 @@
+/*! build-stamp: 20261128174526x */
+// 视频房间（桌面）：版式照 LightSNS 的视频详情页，尺寸取自 1440x900 实测。
+// 左边整屏画面（含弹幕层、左侧竖排工具、右侧竖排互动栏、底部信息块、自绘控制条、弹幕条），
+// 右边 420 固定栏（4 个 tab + 面板）。深色底是那一版设计本身，其余颜色走主题令牌。
+@use "lib/viewport";
+
+.vrp {
+  --vrp-right-width: 420px;
+  --vrp-card: rgb(255 255 255 / 10%);
+  --vrp-line: rgb(255 255 255 / 8%);
+  --vrp-ink: #fff;
+  --vrp-ink-soft: rgb(255 255 255 / 58%);
+  --vrp-bar-height: 56px;
+  --vrp-progress-height: 4px;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  background: #000;
+  color: var(--vrp-ink);
+  overflow: hidden;
+}
+
+.vrp__left {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: #000;
+}
+
+.vrp__stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  // 底部让出弹幕条那一格：浏览器的原生控制条贴在画面底沿，
+  // 不让开就会被弹幕条压住、点不动。
+  padding-block-end: var(--vrp-bar-height);
+}
+
+// 黑边：把同一支片放大 120%、blur(40px)、压到 40% 亮度铺满（LightSNS 的 .vd-bg 做法）
+.vrp__backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #000;
+}
+
+.vrp__backdrop-video {
+  position: absolute;
+  inset-inline-start: -10%;
+  top: -10%;
+  width: 120%;
+  height: 120%;
+  object-fit: cover;
+  filter: blur(40px) brightness(0.4);
+}
+
+.vrp__screen {
+  // 画面本体：按视频真实比例放在舞台正中，弹幕层只盖这一块，不压黑边
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  aspect-ratio: var(--vrp-aspect, 16 / 9);
+  background: #000;
+}
+
+.vrp__player,
+.vrp__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  background: #000;
+}
+
+// 弹幕层：铺满画面，节点长相由这一层决定（弹幕层只出 .danmaku-item）
+.vrp__danmaku {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 22px;
+  z-index: 3;
+
+  .danmaku-item {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0;
+    white-space: nowrap;
+    font-size: 22px;
+    line-height: 26px;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
+    will-change: transform;
+
+    // 层本身不吃点击（否则整块盖住画面、连暂停都点不到），
+    // 只把每一条弹幕放出来，点它就是举报/删除。
+    pointer-events: auto;
+    cursor: pointer;
+  }
+}
+
+// 左侧竖排工具：贴左边 24px、上边 24px、48 见方、间距 18px（LightSNS 实测 x24/y24..270）
+.vrp__tools {
+  position: absolute;
+  inset-inline-start: 24px;
+  inset-block-start: 24px;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.vrp__tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 35%);
+  color: var(--vrp-ink);
+  font-size: 20px;
+  cursor: pointer;
+
+  &.is-on {
+    color: #ff2d55;
+  }
+}
+
+// 右侧竖排互动栏：挂在画面本体里（.vrp__screen），贴右边 16px、离底 16px。
+// 不放在 .vrp__left 上，是因为那里要在底沿给浏览器原生控制条留空档，
+// 挂在那儿会被挤到控制条上方很高、看着跟画面脱节。
+.vrp__actions {
+  position: absolute;
+  inset-inline-end: 16px;
+  bottom: 96px;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.vrp__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--vrp-ink);
+  cursor: pointer;
+  padding: 0;
+
+  &.is-on {
+    color: #ff2d55;
+  }
+}
+
+.vrp__action-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  font-size: 30px;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 35%));
+}
+
+.vrp__action-num {
+  font-size: 11px;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+.vrp__action--avatar {
+  position: relative;
+}
+
+.vrp__avatar {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #fff;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.vrp__plus {
+  position: absolute;
+  inset-inline-start: 50%;
+  bottom: -10px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #ff2d55;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-on {
+    background: rgb(255 255 255 / 22%);
+  }
+}
+
+// 左底部信息块：作者 16 / 说明 14 两行 / 展开 13 / 合集胶囊 306x58 / 时间 12 灰
+// LightSNS 实测：块起点 y609、宽 510，作者 29 高、说明 45、展开 29、胶囊 58、元数据 16
+.vrp__bottom {
+  // 挂在画面本体（.vrp__screen）里：永远贴着画面左下角，
+  // 不受黑边多少影响；离底 96px 是为了让开站外 iframe 自带的控制条。
+  position: absolute;
+  inset-inline-start: 20px;
+  bottom: 96px;
+  z-index: 12;
+  width: 510px;
+  max-width: calc(100% - 140px);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+}
+
+.vrp__author {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--vrp-ink);
+  font-size: 16px;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+// 说明：首楼完整的 cooked HTML（与视频内页主帖一致）。
+// 收起状态限两行，点「展开」看全文（最多 40vh，超出内部滚动）。
+.vrp__desc {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+
+  &.is-expanded {
+    display: block;
+    -webkit-line-clamp: initial;
+    max-height: 40vh;
+    overflow-y: auto;
+
+    // 滚到末尾不要再把整页带着滚
+    overscroll-behavior: contain;
+  }
+
+  // 内页正文的块级元素在画面底部这一小块里收一档，否则段落间距太大
+  p {
+    margin: 0 0 0.5em;
+  }
+
+  p:last-child {
+    margin-bottom: 0;
+  }
+
+  ul,
+  ol {
+    margin: 0 0 0.5em;
+    padding-inline-start: 1.3em;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  a {
+    color: var(--vrp-accent, var(--tertiary));
+  }
+
+  // 视频节点收掉：画面已经在上面播了，正文里再出现一次就重复了
+  video,
+  iframe,
+  .video-placeholder-container,
+  .youtube-onebox,
+  .bilibili-onebox {
+    display: none;
+  }
+}
+
+.vrp__expand {
+  margin-bottom: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vrp-ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.vrp__collection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 306px;
+  height: 58px;
+  padding: 0 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--vrp-card);
+}
+
+.vrp__collection-icon {
+  font-size: 20px;
+}
+
+.vrp__collection-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.vrp__collection-title {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vrp__collection-meta {
+  font-size: 12px;
+  color: var(--vrp-ink-soft);
+}
+
+.vrp__collection-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vrp__collection-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 12%);
+  color: var(--vrp-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.vrp__meta {
+  font-size: 12px;
+  color: var(--vrp-ink-soft);
+}
+
+// 自绘进度条：贴画面底部 16px 起、高 4（LightSNS 实测 x16/y834/w988/h4）
+.vrp__progress {
+  position: absolute;
+  inset-inline: 16px;
+  bottom: calc(var(--vrp-bar-height) + 6px);
+  z-index: 13;
+  height: var(--vrp-progress-height);
+  border-radius: 2px;
+  background: rgb(255 255 255 / 26%);
+  cursor: pointer;
+}
+
+.vrp__progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.vrp__progress-dot {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 4px rgb(0 0 0 / 45%);
+}
+
+// 弹幕条：画面内贴底 56 高，渐变压底（LightSNS 实测 y844 h56，输入条 y854 h36）
+.vrp__bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 13;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--vrp-bar-height);
+  padding: 0 16px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 60%));
+}
+
+.vrp__dot {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgb(255 255 255 / 70%);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.vrp__input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 12%);
+  color: var(--vrp-ink);
+  font-size: 14px;
+
+  &::placeholder {
+    color: rgb(255 255 255 / 45%);
+  }
+}
+
+.vrp__send {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 18%);
+  color: var(--vrp-ink);
+  font-size: 13px;
+  cursor: pointer;
+
+  &:disabled {
+    color: rgb(255 255 255 / 35%);
+    cursor: not-allowed;
+  }
+}
+
+.vrp__tool {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(255 255 255 / 72%);
+  font-size: 18px;
+  cursor: pointer;
+
+  &.is-on {
+    color: #fff;
+  }
+}
+
+.vrp__count {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: rgb(255 255 255 / 58%);
+}
+
+// 三个浮层：设置 260x256 / 列表宽 380 / 色板 324x124（LightSNS 实测）
+.vrp__settings {
+  position: absolute;
+  inset-inline-end: 16px;
+  bottom: calc(var(--vrp-bar-height) + 20px);
+  z-index: 30;
+  width: 260px;
+  min-height: 256px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: rgb(28 28 32 / 95%);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 40%);
+}
+
+.vrp__palette {
+  position: absolute;
+  inset-inline-start: 16px;
+  bottom: calc(var(--vrp-bar-height) + 20px);
+  z-index: 30;
+  width: 324px;
+  min-height: 124px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgb(28 28 32 / 95%);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 40%);
+}
+
+.vrp__list-panel {
+  position: absolute;
+  inset-inline-start: 50%;
+  bottom: calc(var(--vrp-bar-height) + 18px);
+  translate: -50% 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  max-height: min(500px, 60vh);
+  border-radius: 12px;
+  background: rgb(22 24 35 / 78%);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 34%);
+  overflow: hidden;
+}
+
+.vrp__panel-title {
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vrp__setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.vrp__setting-name {
+  color: rgb(255 255 255 / 78%);
+}
+
+.vrp__setting-value {
+  color: rgb(255 255 255 / 52%);
+}
+
+.vrp__slider {
+  width: 100%;
+  margin-top: 6px;
+  accent-color: var(--tertiary);
+}
+
+.vrp__area-btns {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.vrp__area-btn {
+  flex: 1;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(255 255 255 / 68%);
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-selected {
+    border-color: var(--tertiary);
+    color: var(--tertiary);
+  }
+}
+
+.vrp__palette-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+
+.vrp__swatch {
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 4px;
+  cursor: pointer;
+
+  &.is-selected {
+    outline: 2px solid var(--tertiary);
+    outline-offset: 1px;
+  }
+}
+
+.vrp__style-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vrp__style-chip {
+  flex: 1;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(255 255 255 / 68%);
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-selected {
+    border-color: var(--tertiary);
+    color: var(--tertiary);
+  }
+}
+
+.vrp__list-head {
+  display: grid;
+  grid-template-columns: 64px 1fr 80px;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 55%);
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+}
+
+.vrp__list-body {
+  overflow-y: auto;
+}
+
+.vrp__list-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 80px;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid rgb(255 255 255 / 5%);
+}
+
+.vrp__list-time {
+  color: rgb(255 255 255 / 52%);
+}
+
+.vrp__list-content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vrp__list-sender {
+  color: rgb(255 255 255 / 52%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vrp__list-empty {
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: rgb(255 255 255 / 45%);
+}
+
+// 右侧固定栏：420 宽、深底、左 1px 分割（LightSNS 实测 x1020..1440）
+.vrp__right {
+  position: relative;
+  flex: 0 0 var(--vrp-right-width);
+  width: var(--vrp-right-width);
+  display: flex;
+  flex-direction: column;
+  background: #161823;
+  border-inline-start: 1px solid var(--vrp-line);
+  z-index: 10;
+}
+
+.vrp__tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 46px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--vrp-line);
+  flex: 0 0 auto;
+}
+
+.vrp__tab {
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 60%);
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
+  padding: 0;
+
+  &.is-on {
+    color: #fff;
+    font-weight: 600;
+  }
+}
+
+.vrp__panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.vrp__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vrp-ink);
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--vrp-card);
+  }
+
+  &.is-on {
+    background: var(--vrp-card);
+  }
+}
+
+.vrp__item-cover {
+  position: relative;
+  flex: 0 0 130px;
+  width: 130px;
+  height: 78px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 8%);
+  overflow: hidden;
+}
+
+.vrp__item-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vrp__item-dur {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(0 0 0 / 60%);
+  font-size: 11px;
+}
+
+.vrp__item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.vrp__item-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.vrp__item-meta {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 52%);
+}
+
+.vrp__item--episode {
+  align-items: center;
+}
+
+.vrp__comment {
+  padding: 10px;
+  border-bottom: 1px solid var(--vrp-line);
+}
+
+.vrp__comment-name {
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: rgb(255 255 255 / 72%);
+}
+
+.vrp__comment-text {
+  font-size: 14px;
+  line-height: 1.6;
+
+  p {
+    margin: 0 0 6px;
+  }
+}
+
+.vrp__empty {
+  padding: 32px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: rgb(255 255 255 / 45%);
+}
+
+// 整屏页：收掉核心的外壳宽度与内边距
+body.vr-page {
+  overflow: hidden;
+}
+
+body.vr-page #main-outlet-wrapper {
+  gap: 0;
+}
+
+body.vr-page #main-outlet {
+  padding: 0;
+}
+
+// Horizon 会给 #main-outlet 的每个直接子元素加 max-width: 1000px，
+// 整屏页会被压成 1000 宽居中；这里用更具体的选择器压过去（不用 !important）。
+html body.vr-page #main-outlet-wrapper #main-outlet > .vrp {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+body.vr-page #main-outlet-bottom,
+body.vr-page .powered-by-discourse {
+  display: none;
+}
+
+// 暂停时画面中央的播放键（LightSNS 有同一个提示，点画面即切换）
+.vrp__paused {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 45%);
+  color: #fff;
+  font-size: 30px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+// 评论区（视频页「评论」tab 与沉浸页的评论面板共用同一份列表）
+// 里面一条回复 = 一张核心的帖子卡片，所以这里只调外框与留白，不动卡片本身。
+.vrc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  // 头像装饰外框比头像四周各外扩 5px、已读竖线也探出 4px，
+  // 这些是装饰不该让整块横向滚起来：横向直接裁掉，纵向照旧。
+  overflow-x: clip;
+}
+
+.vrc__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.vrc__post {
+  border-bottom: 1px solid var(--vrp-line);
+
+  // 420 宽的窄栏里七颗动作按钮放不下一行，核心默认横滚出一条滚动条；
+  // 这里改成折行（右对齐），按钮本身不动。
+  nav.post-controls {
+    overflow-x: visible;
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  nav.post-controls .actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .topic-avatar {
+    padding-top: 0;
+  }
+
+  .topic-body {
+    padding: 12px 10px 12px 0;
+    border-top: 0;
+  }
+
+  .post__row.row {
+    padding: 0;
+  }
+}
+
+.vrc__state {
+  padding: 24px 12px;
+  font-size: 13px;
+  color: var(--vrp-ink-soft);
+  text-align: center;
+}
+
+.vrc__more {
+  margin: 10px;
+  align-self: flex-start;
+}
+
+.vrc__reply {
+  margin: 10px;
+  align-self: flex-start;
+  border: 0;
+  border-radius: var(--d-border-radius);
+  background: var(--tertiary);
+  color: var(--secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vrc__login {
+  display: inline-block;
+  margin: 10px;
+  color: var(--tertiary);
+  font-size: var(--font-0);
+}
+
+// 面板底部的「回复」放在右下角（与右侧动作栏同一侧），不要在左上角
+.vrc__footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.vrp__panel .vrc {
+  padding: 0 var(--space-2);
+
+  // 右侧 420 栏里：卡片按栏宽排，头像列收窄
+  .topic-avatar {
+    width: 36px;
+    padding-inline-end: 8px;
+  }
+
+  .topic-body {
+    padding-inline-start: 0;
+  }
+}
+
+// 弹幕动作菜单：浮在画面内的卡片，点一条弹幕就弹出来
+.vrp__dm-menu {
+  position: absolute;
+  z-index: 40;
+  width: 240px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgb(28 28 32 / 96%);
+  color: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+
+.vrp__dm-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 65%);
+}
+
+.vrp__dm-menu-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vrp__dm-menu-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vrp__dm-menu-hint {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 60%);
+}
+
+.vrp__dm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vrp__dm-chip {
+  padding: 4px 10px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+
+.vrp__dm-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vrp__dm-menu-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+
+  &.is-danger {
+    color: var(--danger);
+  }
+}
+
+// 举报弹窗（评论用）：只做「选原因 + 提交」，与核心举报打同一个接口
+.video-room-flag-modal__hint {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-down-1);
+  color: var(--primary-medium);
+}
+
+.video-room-flag-modal__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.video-room-flag-modal__reason {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-0);
+  text-align: start;
+  cursor: pointer;
+
+  &.is-selected {
+    border-color: var(--tertiary);
+    color: var(--tertiary);
+  }
+}
+
+.video-room-flag-modal__message {
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: var(--secondary);
+  color: var(--primary);
+  font-size: var(--font-0);
+  resize: vertical;
+}
+
+.video-room-flag-modal__empty,
+.video-room-flag-modal__error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-down-1);
+  color: var(--primary-medium);
+}
+
+.video-room-flag-modal__error {
+  color: var(--danger);
+}
+
+// 视频内页顶部的播放器（照旧版视频页：播放器 + 分集胶囊 + 弹幕条）
+.kpv {
+  margin: 0 0 var(--space-3);
+}
+
+.kpv__stage {
+  // 尺寸容器：弹幕层用 cqw / cqh 贴合画面本体（竖屏视频不留黑边里的弹幕）
+  container-type: size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--d-border-radius);
+  overflow: hidden;
+}
+
+.kpv__video,
+.kpv__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+  object-fit: contain;
+}
+
+// YouTube 走官方 IFrame API：给的 div 会被它原地换成 iframe，
+// 形状 / 尺寸由上面那条 .kpv__frame 统一管，这里不需要额外规则。
+
+// 弹幕层：一整张 canvas 铺满画面，里面没有任何 DOM 节点（照 LightSNS）。
+// canvas 自己 pointer-events:none，绝不吃播放器的点击；
+// 命中检测在 JS 里按坐标算，鼠标监听挂在外面那一格上。
+.kpv__danmaku {
+  // 画面在 16:9 的舞台里是 contain 的：按同一个比例取一个居中的盒子，
+  // 横屏正好铺满，竖屏就落在画面本体上，不压左右黑边。
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+  width: min(100cqw, calc(100cqh * var(--vr-ratio, 1.7778)));
+  aspect-ratio: var(--vr-aspect, 16 / 9);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+
+  // 跳域 iframe 自己是一个合成层。只给 z-index 不够，
+  // 没有合成层的 canvas 会被它盖住（实测截图里一个字都看不到）。
+  // translateZ(0) 把这一格也提成独立合成层，层级才真的压得过 iframe。
+  transform: translateZ(0);
+
+  .danmaku-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+}
+
+// 全屏生效时舞台铺满（系统全屏由浏览器负责，这里兜 CSS 那一支：iOS）
+// 弹幕输入条：放在播放器下方、合集胶囊上方（不要压在画面里挡内容）
+// 弹幕条：只留一层底色，不再套描边（外面已经有播放器与卡片两块，第三条线就是多余的）
+.kpv__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75em;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--d-border-radius);
+  background: var(--primary-very-low);
+}
+
+// 输入框聚焦（= 视频已暂停、准备写弹幕）时，整条描一圈强调色作为唯一提示
+.kpv__bar:focus-within {
+  box-shadow: inset 0 0 0 1px var(--tertiary);
+}
+
+.kpv__dot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--primary-low);
+  border-radius: 50%;
+}
+
+// 输入框在条里再画一圈就会看到「框套框」：这里只留底色，聚焦时由外层条高亮。
+// 必须带 .kpv__bar 前缀：核心那条 input[type="text"] 带属性选择器，单类名压不住它。
+.kpv__bar .kpv__input {
+  flex: 1;
+  min-width: 0;
+  height: 2em;
+
+  // 核心给表单里的 input[type=text] 带了 margin-bottom: 9px，
+  // 在 flex 行里会把这个框整体挺高、光标看着往上偏。这里清掉。
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary);
+  font-size: var(--font-down-1);
+  line-height: 2em;
+
+  &::placeholder {
+    color: var(--primary-medium);
+  }
+
+  // 核心那份 input[type="text"]:focus 是「属性选择器 + 伪类」，特异性 (0,2,1)，
+  // 比这里的 (0,2,0) 高：它会同时画 outline 和改 border-color，
+  // 在弹幕条里就成了「框里套一个粉框」。必须在带 :focus 的这一层写死。
+  &:focus {
+    border-color: transparent;
+    outline: none;
+  }
+}
+
+.kpv__send {
+  flex: 0 0 auto;
+  padding: 0.25em var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: var(--tertiary);
+  color: var(--secondary);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.kpv__tool {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--primary-medium);
+  cursor: pointer;
+
+  &.is-on {
+    color: var(--tertiary);
+  }
+}
+
+.kpv__palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: var(--secondary);
+}
+
+// 色点那颗键点开后是两块：弹幕形态（滚动 / 顶部 / 底部）与颜色
+.kpv__palette-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.kpv__palette-label {
+  flex: 0 0 auto;
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+}
+
+.kpv__styles,
+.kpv__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.kpv__style {
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary-high);
+  font-size: var(--font-down-2);
+  cursor: pointer;
+
+  &.is-selected {
+    background: var(--tertiary);
+    color: var(--secondary);
+  }
+}
+
+.kpv__swatch {
+  width: 1.6em;
+  height: 1.6em;
+  border: 1px solid var(--primary-low);
+  border-radius: 50%;
+  cursor: pointer;
+
+  &.is-selected {
+    outline: 2px solid var(--tertiary);
+  }
+}
+
+.kpv__count {
+  flex: 0 0 auto;
+  font-size: var(--font-down-2);
+  color: var(--primary-medium);
+}
+
+// 「弹幕」那颗键有弹幕时显示条数：图标 + 数字并排，宽度让开一点
+.kpv__tool--dm {
+  gap: 3px;
+  width: auto;
+  min-width: 28px;
+  padding-inline: 4px;
+  border-radius: 999px;
+}
+
+.kpv__tool-count {
+  font-size: var(--font-down-2);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+// 弹幕设置：透明度 / 速度 / 显示区域（轨道占画面多少）
+.kpv__settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: var(--secondary);
+}
+
+.kpv__setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-down-1);
+  color: var(--primary-high);
+}
+
+.kpv__setting-value {
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+}
+
+.kpv__slider {
+  width: 100%;
+  accent-color: var(--tertiary);
+}
+
+.kpv__area-btns {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.kpv__area-btn {
+  flex: 1 1 0;
+  padding: 4px 0;
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &.is-selected {
+    border-color: var(--tertiary);
+    background: var(--tertiary-low);
+    color: var(--tertiary);
+  }
+}
+
+// 分集胶囊排：P1 + 这一集自己的标题，一排放不下就横向滚（照旧版视频页）
+// 宽屏才显示；窄屏收成下面的「合集 N 个」一条 + 底部抽屉
+.kpv-pills {
+  display: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 10px 12px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--primary-low);
+  border-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--primary-low) transparent;
+
+  &::-webkit-scrollbar {
+    height: 8px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--primary-low);
+  }
+}
+
+.kpv-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: var(--primary-very-low);
+  color: var(--primary-high);
+  font-size: var(--font-down-1);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--primary-low);
+    color: var(--primary);
+  }
+
+  &.is-active {
+    background: var(--tertiary);
+    color: var(--secondary);
+    font-weight: 600;
+  }
+}
+
+.kpv-pill__n {
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--tertiary-low);
+  color: var(--tertiary);
+  font-size: var(--font-down-2);
+  font-weight: 600;
+}
+
+.kpv-pill.is-active .kpv-pill__n {
+  background: var(--secondary);
+  color: var(--tertiary);
+}
+
+.kpv-pill__t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (width >= 68.75rem) {
+  .kpv-pills {
+    display: flex;
+  }
+
+  // 宽屏有胶囊排，合集条不出现
+  .kpv-coll {
+    display: none;
+  }
+}
+
+// ---------- 合集（窄屏）：一条「合集 N 个 / 第几集」，点开从底部升起抽屉 ----------
+.kpv-coll {
+  margin: var(--space-2) 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+}
+
+.kpv-coll__bar {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kpv-coll__bar-thumb {
+  display: flex;
+  flex: 0 0 64px;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--primary-low);
+  color: var(--primary-medium);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.kpv-coll__bar-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kpv-coll__bar-title {
+  font-size: var(--font-down-1);
+  font-weight: 600;
+}
+
+.kpv-coll__bar-sub {
+  overflow: hidden;
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kpv-coll__bar .d-icon {
+  color: var(--primary-medium);
+}
+
+html.kpv-sheet-open body {
+  overflow: hidden;
+}
+
+.kpv-coll__backdrop,
+.kpv-coll__close {
+  display: none;
+}
+
+.kpv-coll__sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: 54vh;
+  padding: 12px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  background: var(--secondary);
+  border-top: 1px solid var(--primary-low);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -10px 30px rgb(0 0 0 / 0.3);
+  transform: translateY(100%);
+  transition: transform 0.3s cubic-bezier(0.1, 0.9, 0.2, 1);
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.kpv-coll.is-open .kpv-coll__sheet {
+  transform: translateY(0);
+}
+
+.kpv-coll__handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 2px;
+  background: var(--primary-low);
+}
+
+.kpv-coll.is-open .kpv-coll__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1299;
+  display: block;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.kpv-coll.is-open .kpv-coll__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary-very-low);
+  color: var(--primary-medium);
+}
+
+.kpv-coll__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.kpv-coll__head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 6px;
+}
+
+.kpv-coll__title {
+  font-size: var(--font-0);
+  font-weight: 600;
+}
+
+.kpv-coll__count {
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+}
+
+.kpv-coll__item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--primary-very-low);
+  }
+
+  &.is-current {
+    background: var(--primary-low);
+  }
+}
+
+.kpv-coll__thumb {
+  display: flex;
+  flex: 0 0 96px;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--primary-low);
+  color: var(--primary-medium);
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.kpv-coll__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kpv-coll__name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--primary);
+  font-size: var(--font-down-1);
+  font-weight: 600;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.kpv-coll__sub {
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+}
+
+// 点一条弹幕弹的小菜单：跟整屏房间里那套同一份长相
+.kpv__dm-menu {
+  position: absolute;
+  z-index: 8;
+  width: 220px;
+  padding: var(--space-2);
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: var(--secondary);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 35%);
+  color: var(--primary);
+  font-size: var(--font-down-1);
+}
+
+.kpv__dm-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--primary-medium);
+  font-size: var(--font-down-2);
+}
+
+.kpv__dm-text {
+  margin: var(--space-1) 0;
+  color: var(--primary);
+  word-break: break-word;
+}
+
+.kpv__dm-actions,
+.kpv__dm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.kpv__dm-action,
+.kpv__dm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary-high);
+  font-size: var(--font-down-2);
+  cursor: pointer;
+
+  &.is-danger {
+    border-color: var(--danger-low, var(--primary-low));
+    color: var(--danger);
+  }
+}
+
+// 播放器块已经把片子画出来了，正文里那份不再重复显示
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-placeholder-container,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked video,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .youtube-onebox,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .lazy-video-container,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-room-hls,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .video-onebox,
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.onebox:has(a[href*="bilibili"]),
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.onebox:has(a[href*="youtube"]),
+// 核心把 B 站渲成 iframe.bilibili-onebox（BV 在 src 参数里）。
+// 漏了这一条的话正文里 29 个 iframe 全留着，而播放器块又因为抽不到视频不显示，
+// 结果是整帖一个能播的都没有（正式站实测）。
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked iframe.bilibili-onebox,
+// 整段只有一条播放地址的那一行：地址已经在上面的播放器里了，正文不再重复。
+// 整段一起收掉；段落本身留在 cooked 里，可选中、可复制，只是不在视频页画出来。
+//
+// 光 display: none 不够：合集帖是「标题段 / 播放器段」交替排列，
+// 播放器段收掉之后，前后两个标题段之间还留着它们各一份的 margin，
+// 看着就是每行标题之间空一格。所以紧接着的一条把相邻标题的
+// 上边距也去掉，让标题行贴着排。
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-source-line {
+  display: none;
+}
+
+// 收掉播放器段后，紧跟在它后面的那段不再要额外的上边距
+html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-source-line + p {
+  margin-top: 0;
+}
+
+// 编辑器（桌面 z-index 400）要能压在整屏层上面。整屏层平时 1000，
+// 编辑器打开时降到 300，否则点「回复 / 编辑」什么都不会出现。
+body:has(#reply-control.open) .vrp {
+  z-index: 300;
+}
+
+// 推荐列表底部「加载更多」：分类一页只给 30 条，滚到底才出现
+.vrp__more {
+  display: block;
+  width: 100%;
+  margin: var(--space-2) 0;
+  padding: 8px 0;
+  border: 1px solid var(--vrp-line);
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary-medium);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+// 弹幕列表：从弹幕输入条下面往下铺开（视频页往下展开，不盖画面）。
+// 锚点高度由内容撑开，列表在文档流里，插在输入条与分集胶囊之间。
+.kpv__list-anchor {
+  // 只做定位上下文，本身不占高度：列表绝对定位挂在它下面往下铺
+  position: relative;
+  height: 0;
+
+  // 两层两个坑：① 跨域 iframe 是独立合成层，没有合成层的浮层会被它盖住，
+  // 所以要有 transform；② 右上角那条帖子时间轴是 z("timeline") = 100，
+  // 原来这里写 9，列表展开就被时间轴压住（截图里那条 1/4 与日期盖在列表上）。
+  // 取 200：高于 timeline(100)、低于 composer/modal 那些真正的浮层。
+  z-index: 200;
+  transform: translateZ(0);
+}
+
+.dm-list {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+
+  // 从弹幕条下面往下铺开：绝对定位盖在页面内容之上，
+  // 但绝对定位不占文档流，所以不会把标题 / 胶囊 / 评论区往下推。
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  margin-top: var(--space-2);
+  z-index: 8;
+  width: 100%;
+  max-height: min(320px, 50vh);
+  border-radius: var(--d-border-radius);
+  background: var(--primary-very-low);
+
+  // 表头与每一行是两个独立 grid：用 auto 会各算各的宽度、列对不齐。
+  // 统一用 em（跟字号档位一起缩放），发送时间给足 7.4em 才放得下整行日期。
+  &__head,
+  &__row {
+    display: grid;
+
+    // 列宽必须用 rem：表头与行是两个独立 grid，字号又不同（-2 档 vs -1 档），
+    // 用 em 时两边算出来的实际宽度不一样，列就对不齐（实测差 39px）。
+    grid-template-columns: 2.35rem minmax(0, 1fr) 3.6rem 6.4rem 1.5rem;
+    gap: var(--space-1);
+    align-items: center;
+    padding-inline: var(--space-2) var(--space-3);
+    overflow-wrap: anywhere;
+  }
+
+  &__head {
+    // 表头在滚动区里吸顶（模板里它已经挪进 __body）
+    position: sticky;
+    top: 0;
+    z-index: 1;
+
+    // 28px：原来 30px，下面用更紧的 padding 让四列标签离行更近。
+    padding-block: 4px 6px;
+    border-bottom: 1px solid var(--primary-low);
+
+    // 背景不再用 --primary-very-low：那是比面板亮一档的灰，
+    // 吸顶时看着像浮在列表上的一块补丁。用面板自己的底色，
+    // 只有 1px 分割线说明「这行是表头」。
+    // 与面板底色同一个值（面板是 0.94 的半透明 secondary）：
+    // 用不透明的 --secondary 会在吸顶时看到一条色差。
+    background: rgb(var(--secondary-rgb), 0.94);
+    color: var(--primary-medium);
+    font-size: var(--font-down-2);
+  }
+
+  // 行与行之间不再画分割线：底色已经是 --primary-very-low，再画一条看着像重复的框
+  &__row {
+    padding-block: 6px;
+    font-size: var(--font-down-1);
+  }
+
+  &__body {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    // 行尾已经多留了内边距，这里不再用 scrollbar-gutter 预占宽度
+  }
+
+  // 快照已经知道条数、但这一屏一条都还没取回来时（大视频要翻几页），
+  // 给一句看得见的「加载中」。之前这块是纯空白，用户刚看到计数几百条，
+  // 打开列表却什么都没有，会当成列表坏了。
+  &__placeholder {
+    padding: var(--space-4) var(--space-3);
+    color: var(--primary-medium);
+    font-size: var(--font-down-1);
+    text-align: center;
+  }
+
+  // 窄屏（手机内页正文只有 354 宽）：四列都留着，不隐藏任何一列
+  // —— 两页的列表必须是同一套（时间 / 弹幕内容 / 发送者 / 发送时间）。
+  // 宽度不够就靠字号与截断来让，窄屏再把内容列压窄一格。
+  @media (width <= 47.999rem) {
+    @at-root .kpv__list-anchor & {
+      &__head,
+      &__row {
+        grid-template-columns: 2rem minmax(0, 1fr) 3.8rem 5.2rem 1.4rem;
+        gap: 2px;
+      }
+
+      &__sender,
+      &__sent {
+        font-size: var(--font-down-3);
+      }
+    }
+  }
+
+  // 时间 / 弹幕内容 / 发送者这三格现在都是可点的（时间跳进度、内容举报或删除、
+  // 发送者出资料卡），统一把按钮自带的边框、底色、内边距清掉，
+  // 让它们看起来还是表格里的文字。
+  &__time,
+  &__content,
+  &__sender,
+  &__sent {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+  }
+
+  &__time,
+  &__sender,
+  &__sent {
+    color: var(--primary-medium);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--font-down-2);
+
+    // 发送时间必须是「2026-11-26 02:32」一整行，不许折成两行
+    white-space: nowrap;
+  }
+
+  &__time,
+  &__content {
+    cursor: pointer;
+
+    &:hover {
+      color: var(--tertiary);
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+  }
+
+  &__content {
+    overflow: hidden;
+    color: var(--primary-high);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__sender {
+    overflow: hidden;
+    color: var(--tertiary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  &__action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--primary-medium);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--primary-very-low);
+      color: var(--primary);
+    }
+
+    &.is-danger:hover {
+      color: var(--danger);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+
+  // 点弹幕内容弹出来的动作菜单（举报 / 删除 / 取消）
+  &__menu {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: 0 0 var(--space-2) 40px;
+  }
+
+  &__menu-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border: 1px solid var(--primary-low);
+    border-radius: var(--d-border-radius);
+    background: transparent;
+    color: var(--primary-high);
+    font-size: var(--font-down-2);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--tertiary);
+      color: var(--tertiary);
+    }
+
+    &.is-danger {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+  }
+
+  &__hint {
+    color: var(--primary-medium);
+    font-size: var(--font-down-2);
+  }
+
+  &__reasons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: 0 0 var(--space-2) 40px;
+  }
+
+  &__reason {
+    padding: 3px 10px;
+    border: 1px solid var(--primary-low);
+    border-radius: var(--d-border-radius);
+    background: transparent;
+    color: var(--primary-high);
+    font-size: var(--font-down-2);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--tertiary);
+      color: var(--tertiary);
+    }
+
+    &.is-danger {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+
+  &__reasons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: 0 0 var(--space-2) 40px;
+  }
+
+  &__reason {
+    padding: 3px 10px;
+    border: 1px solid var(--primary-low);
+    border-radius: var(--d-border-radius);
+    background: transparent;
+    color: var(--primary-high);
+    font-size: var(--font-down-2);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--tertiary);
+      color: var(--tertiary);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+
+  &__empty {
+    padding: var(--space-3) 0;
+    color: var(--primary-medium);
+    font-size: var(--font-down-1);
+    text-align: center;
+  }
+}
+
+// 40px 与 danmaku-data.js 的 ROW_HEIGHT 一致；菜单浮层不能改变行高。
+.dm-list {
+  &__toolbar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-height: 30px;
+    padding: 2px 8px 4px;
+    flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    // 三颗控件（新弹幕 / 定位到当前进度 / 重试）收成小胶囊。
+    // 它们原来没有按钮样式，是浏览器默认的灰底方块，在一行里又大又脏。
+    button {
+      flex: 0 0 auto;
+      padding: 3px 10px;
+      border: 1px solid var(--primary-low);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--primary-medium);
+      font-size: var(--font-down-1);
+      line-height: 1.4;
+      white-space: nowrap;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        border-color: var(--tertiary);
+        color: var(--tertiary);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    }
+
+    span {
+      flex: 0 0 auto;
+      color: var(--primary-medium);
+      font-size: var(--font-down-1);
+      white-space: nowrap;
+    }
+  }
+
+
+
+  &__body {
+    // 高度按内容走，只在「内容多」时才封顶滚动。
+    // 原来写死 240px：视频内页的浮层正好，但同一套 class 也被沉浸式面板复用，
+    // 于是 0 条弹幕时面板里也空出 240px，用户看到的是一大片空白。
+    height: auto;
+    max-height: 240px;
+    min-height: 0;
+    position: relative;
+    overflow-anchor: none;
+  }
+
+  &__spacer {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  &__slot {
+    position: absolute;
+    inset-inline: 0;
+    height: 40px;
+  }
+
+  &__row {
+    box-sizing: border-box;
+    height: 40px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  // 被点那一行正下方的动作浮层：压在下面几行上，不改变行高、不盖住被点的行。
+  &__popover {
+    position: absolute;
+    inset-inline: var(--space-2);
+    z-index: 3;
+    padding: var(--space-2);
+    border: 1px solid var(--primary-low);
+    border-radius: var(--d-border-radius);
+    background: var(--secondary);
+    box-shadow: var(--shadow-dropdown);
+
+    .dm-list__menu,
+    .dm-list__reasons {
+      padding: 0;
+    }
+  }
+
+  &__placeholder {
+    color: var(--primary-medium);
+  }
+}
+
+// 动作排里的入口（官方 post-menu-buttons DAG，不发 DOM）
+//
+// 只加两件事：
+//   1. 文字不换行、宽度随内容，避免它把整排撐出一段空白
+//   2. 与相邻按钮的间距跟核心一致（核心 .btn 自带 margin，这里不再叠）
+.video-room-immersive-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+
+  .d-button-label {
+    line-height: 1.2;
+  }
+}
+
+// 地址行被收掉之后，它前面那一段还留着自己的下边距，两段之间看起来还是一条空行。
+// 把「后面紧跟地址行」的那一段的下边距一起收掉。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure):has(+ .kpv-source-line) {
+  margin-bottom: 0;
+}
+
+// 首楼正文太长时先收起（约 8 行）。展开按钮由官方 outlet 渲染在正文后面，
+// 只有真的超出、并且是视频分类首楼时才显示。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked.kpv-post-clamped {
+  overflow: hidden;
+}
+
+.kpv-post-more {
+  margin: var(--space-1) 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tertiary);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+// 管理员：导入 B 站弹幕的入口（放在弹幕条下面，右对齐）
+.kpv__import-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.kpv__import {
+  padding: 4px 10px;
+  border: 1px solid var(--primary-low);
+  border-radius: var(--d-border-radius);
+  background: transparent;
+  color: var(--primary-high);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--tertiary);
+    color: var(--tertiary);
+  }
+}
