@@ -69,10 +69,30 @@ module ::Jobs
     def sync_topic_meta(topic_id)
       meta = ::VideoRoom::TopicMeta.find_by(topic_id: topic_id)
       return if meta.nil?
-      return if meta.cover_url.present?
       return if meta.source_kind.blank? || meta.source_kind == "file"
+      return if file_present?(meta.cover_url)
 
-      ::VideoRoom::CoverFetcher.fetch!(meta)
+      # 帖子封面「地址在、文件没了」（孤儿上传被清理）同样算缺：
+      # 先用本帖第一张还好的分集封面顶上，没有才重新抓。
+      first = ::VideoRoom::Episode
+        .where(topic_id: topic_id)
+        .where.not(cover_url: [nil, ""])
+        .to_a
+        .find { |episode| file_present?(episode.cover_url) }
+
+      if first
+        meta.update_columns(cover_url: first.cover_url)
+      else
+        meta.update_columns(cover_url: nil)
+        ::VideoRoom::CoverFetcher.fetch!(meta)
+      end
+    end
+
+    def file_present?(url)
+      return false if url.blank?
+      return true if url.start_with?("http")
+
+      File.exist?(File.join(Rails.root, "public", url))
     end
   end
 end
