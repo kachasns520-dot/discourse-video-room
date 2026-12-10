@@ -57,15 +57,26 @@ namespace :video_room do
 
   desc "抓回还缺的 B 站封面（每次最多 80 条）"
   task fetch_covers: :environment do
-    missing =
-      VideoRoom::Episode
-        .where(kind: "bilibili")
-        .where(cover_url: [nil, ""])
-        .limit(80)
-    puts "缺封面 #{missing.count} 条"
+    root = Rails.root.join("public").to_s
+    present = ->(url) {
+      next false if url.blank?
+      next true if url.start_with?("http")
+      File.exist?(File.join(root, url))
+    }
+
+    # 「地址在、文件没了」也算缺：没人引用的上传会被清理任务删掉，
+    # 只剩一条指向空文件的地址。只查 cover_url 为空的话这批永远补不回来。
+    missing = []
+    VideoRoom::Episode.where(kind: "bilibili").find_each do |episode|
+      missing << episode unless present.call(episode.cover_url)
+      break if missing.size >= 80
+    end
+    puts "缺封面 #{missing.size} 条"
 
     got = 0
     missing.each do |episode|
+      episode.update_columns(cover_url: nil) unless present.call(episode.cover_url)
+
       cover = VideoRoom::CoverFetcher.fetch_for_video!(
         kind: episode.kind,
         video_id: episode.video_id,
@@ -80,8 +91,29 @@ namespace :video_room do
       got += 1
       puts "  #{episode.video_id} -> #{cover}"
     end
-
     puts "抓到 #{got} 张"
-    puts "仍缺 #{VideoRoom::Episode.where(kind: "bilibili").where(cover_url: [nil, ""]).count} 条"
+
+    # 帖子封面：文件没了就用本帖第一张好的分集封面顶上
+    fixed = 0
+    VideoRoom::TopicMeta.find_each do |meta|
+      next if present.call(meta.cover_url)
+
+      first = VideoRoom::Episode
+        .where(topic_id: meta.topic_id)
+        .where.not(cover_url: [nil, ""])
+        .to_a
+        .find { |episode| present.call(episode.cover_url) }
+
+      if first
+        meta.update_columns(cover_url: first.cover_url)
+        fixed += 1
+      elsif meta.cover_url.present?
+        meta.update_columns(cover_url: nil)
+      end
+    end
+    puts "修好帖子封面 #{fixed} 张"
+
+    left = VideoRoom::Episode.where(kind: "bilibili").to_a.count { |ep| !present.call(ep.cover_url) }
+    puts "仍缺 #{left} 条"
   end
 end
