@@ -216,6 +216,15 @@ export default class VideoRoomTopicPlayer extends Component {
     return this.videos[this.index] || null;
   }
 
+  // 每一集换播放器都要重建节点：`key` 只在 {{#each}} 里生效，
+  // 直接写在元素上不会重建，换集就会一直播上一集。
+  get playerSlots() {
+    return [
+      {
+        key: `${this.index}:${this.current?.kind || ""}:${this.current?.video_id || this.current?.src || ""}`,
+      },
+    ];
+  }
   get visible() {
     return this.inVideoCategory && this.videos.length > 0;
   }
@@ -938,6 +947,7 @@ export default class VideoRoomTopicPlayer extends Component {
           class="kpv__stage {{if this.biliFullscreenOn 'is-fullscreen'}}"
           style={{this.aspectStyle}}
         >
+          {{#each this.playerSlots key="key" as |slot|}}
           {{#if this.current}}
             {{#if this.current.src}}
               <video
@@ -969,6 +979,7 @@ export default class VideoRoomTopicPlayer extends Component {
               ></iframe>
             {{/if}}
           {{/if}}
+          {{/each}}
 
           <div class="kpv__danmaku" {{didInsert this.registerLayer}}></div>
 
