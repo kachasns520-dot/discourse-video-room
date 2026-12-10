@@ -2251,3 +2251,36 @@ html
     color: var(--tertiary);
   }
 }
+
+// YouTube（以及懒加载插件生成的播放器块）：它和「整段只有播放地址」那种一样，
+// 收掉之后前后两段文字各留 16px 边距，看着就是空一行。这里把两边的边距一起收掉。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure):has(
+    + :is(.lazy-video-wrapper, .video-container, aside.onebox, iframe, video)
+  ) {
+  margin-bottom: 0;
+}
+
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  > :is(.lazy-video-wrapper, .video-container, aside.onebox, iframe, video)
+  + :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure) {
+  margin-top: 0;
+}
+// 懒加载插件把播放器包成 <p class="lazy-video-wrapper">，块本身高 0 但自带上下边距，
+// 收掉内容后这两条边距就是那条「空行」。直接把这层包装的边距清零。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  > .lazy-video-wrapper {
+  margin-block: 0;
+}
