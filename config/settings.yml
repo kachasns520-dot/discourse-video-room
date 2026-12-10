@@ -51,3 +51,9 @@ plugins:
     type: host_list
     default: ""
     client: true
+
+  video_room_post_expand_lines:
+    default: 8
+    min: 2
+    max: 40
+    client: true
