@@ -21,9 +21,8 @@ const SEEK_TOLERANCE_MS = 500;
 const JUMP_BACKFILL_MS = 3000;
 // 外面 100ms 才 tick 一次；超过这个时间没 tick 就当成停了
 const PLAYING_WINDOW_MS = 600;
-// 同时挂在画面上的上限。超过这个数的老的一条直接被新的一条顶掉：
-// 一条弹幕 8 秒，正常视频同时挂 20~40 条；500 条只在「几秒钟涌进几百条」
-// 那种极端情况下才会达到，那时人也看不清，不如保住帧率。
+// 不设同屏上限：用户发的每一条都要落到画面上，密度高时靠碰撞检测叠层，
+// 靠预渲染贴图 + DPR 封顶压住帧成本，不靠丢弹幕换帧率。
 
 export default class DanmakuLayer {
   // neverDrop: 沉浸式用。轨道占满时不再丢弃，而是挑最早空出来的那条复用（允许重叠）。
@@ -260,8 +259,6 @@ export default class DanmakuLayer {
       frozen: false,
     };
 
-    // 上限：极端情况下（几秒内涌进几百条）只保留最新的这些。
-    // 超出就从头丢，丢掉的这条已经不可见了 —— 画面本来就看不清。
     // 一条都不砍：用户发的内容不能因为密度高就被顶掉。
     this.active.push(bullet);
     this._dirty = true;
