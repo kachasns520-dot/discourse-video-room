@@ -24,7 +24,6 @@ const PLAYING_WINDOW_MS = 600;
 // 同时挂在画面上的上限。超过这个数的老的一条直接被新的一条顶掉：
 // 一条弹幕 8 秒，正常视频同时挂 20~40 条；500 条只在「几秒钟涌进几百条」
 // 那种极端情况下才会达到，那时人也看不清，不如保住帧率。
-const MAX_ACTIVE = 120;
 
 export default class DanmakuLayer {
   // neverDrop: 沉浸式用。轨道占满时不再丢弃，而是挑最早空出来的那条复用（允许重叠）。
@@ -43,7 +42,6 @@ export default class DanmakuLayer {
     // 本轮流（从上一次跳转算起）已经放到画面上的 row id：
     // 队列重建、实时回执、乐观绘制都拿它当「这条我已经画过」的依据。
     this.fired = new Set();
-    this.tracks = [];
     this.nextId = 1;
     this.hoverBullet = null;
 
@@ -51,7 +49,8 @@ export default class DanmakuLayer {
     this.ctx = null;
     // 静止状态下画面是不是已经清干净了（静止时整帧跳过，靠这个标志收尾）
     this._cleared = false;
-    this.dpr = window.devicePixelRatio || 1;
+    this._dirty = false;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.trackHeight = BASE_FONT_SIZE * LINE_HEIGHT_RATIO;
 
     this._build();
@@ -76,22 +75,19 @@ export default class DanmakuLayer {
     if (!w || !h) {
       return 0;
     }
-    this.dpr = window.devicePixelRatio || 1;
+    // 高分屏封顶：3x 手机按 3 倍像素画，填充率翻九倍。压到 2，再按总像素兜一次。
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const budget = 2200000;
+    if (w * h * this.dpr * this.dpr > budget) {
+      this.dpr = Math.max(1, Math.sqrt(budget / (w * h)));
+    }
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.canvas.style.width = w + "px";
     this.canvas.style.height = h + "px";
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    const areaHeight = Math.max(this.trackHeight, h * this.options.area);
-    const count = Math.max(1, Math.floor(areaHeight / this.trackHeight));
-    this.tracks.length = count;
-    for (let i = 0; i < count; i++) {
-      if (this.tracks[i] === undefined) {
-        this.tracks[i] = 0;
-      }
-    }
-    return count;
+    return h;
   }
 
   // 对外选项
@@ -206,18 +202,37 @@ export default class DanmakuLayer {
 
     const speedPx =
       style === "scroll" ? (this.width + textWidth) / duration : 0;
-    const holdMs =
-      style === "scroll"
-        ? Math.ceil(((textWidth + 24) / Math.max(1, speedPx)) * 1000)
-        : TOP_DURATION_SEC * 1000;
 
-    let track = this._acquire(now(), holdMs);
-    if (track === -1) {
-      if (!force) {
-        return null;
-      }
-      track = 0;
-    }
+    const cmt = {
+      style,
+      textWidth,
+      height: fontSize * LINE_HEIGHT_RATIO,
+      maxLife: duration,
+    };
+    // 用户自己刚发的：直接放最上面，不跟别人挤
+    const y = force
+      ? this._paddingTop() + cmt.height / 2
+      : this._placeY(cmt);
+
+    // 预渲染：文字+描边只画一次，之后每帧只 drawImage。
+    // 之前每帧对每条都 strokeText + fillText，弹幕一多主线程就被画字吃满。
+    const padX = 2;
+    const padY = 2;
+    const bmpW = Math.ceil(textWidth + padX * 2);
+    const bmpH = Math.ceil(cmt.height + padY * 2);
+    const bitmap = document.createElement("canvas");
+    bitmap.width = Math.ceil(bmpW * this.dpr);
+    bitmap.height = Math.ceil(bmpH * this.dpr);
+    const bctx = bitmap.getContext("2d");
+    bctx.scale(this.dpr, this.dpr);
+    bctx.font = this._font(style, fontSize);
+    bctx.textBaseline = "middle";
+    bctx.lineJoin = "round";
+    bctx.lineWidth = 2;
+    bctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
+    bctx.strokeText(text, padX, bmpH / 2);
+    bctx.fillStyle = row.color || "#ffffff";
+    bctx.fillText(text, padX, bmpH / 2);
 
     const bullet = {
       key: identity || "dm-" + this.nextId++,
@@ -228,7 +243,8 @@ export default class DanmakuLayer {
       color: row.color || "#ffffff",
       fontSize,
       textWidth,
-      track,
+      y,
+      height: cmt.height,
       x:
         style === "scroll"
           ? this.width
@@ -236,18 +252,24 @@ export default class DanmakuLayer {
       speed: speedPx,
       life: 0,
       maxLife: duration,
+      bitmap,
+      bmpW,
+      bmpH,
+      padX,
       alpha: 1,
       frozen: false,
     };
 
     // 上限：极端情况下（几秒内涌进几百条）只保留最新的这些。
     // 超出就从头丢，丢掉的这条已经不可见了 —— 画面本来就看不清。
-    if (this.active.length >= MAX_ACTIVE) {
-      this.active.splice(0, this.active.length - MAX_ACTIVE + 1);
-    }
+    // 一条都不砍：用户发的内容不能因为密度高就被顶掉。
     this.active.push(bullet);
+    this._dirty = true;
     this._cleared = false;
-    this._render();
+    // 循环在跑时让下一帧统一画；只有暂停（没有 rAF）才立刻画一次。
+    if (!this._raf) {
+      this._render();
+    }
     return bullet.identity;
   }
 
@@ -298,11 +320,7 @@ export default class DanmakuLayer {
   clear() {
     this.active.length = 0;
     this.fired.clear();
-    // 只重置占用时间，不能把轨道数组清空：
-    // 清空后 _acquire 会以「没有轨道」为由把之后每一条都丢掉。
-    for (let i = 0; i < this.tracks.length; i++) {
-      this.tracks[i] = 0;
-    }
+
     this.hoverBullet = null;
     this._cleared = false;
     this._render();
@@ -371,52 +389,108 @@ export default class DanmakuLayer {
     return Math.round(this.trackHeight * 0.5);
   }
 
-  _acquire(nowMs, holdMs) {
-    const count = this.tracks.length;
-    if (!count) {
-      return -1;
-    }
-    for (let i = 0; i < count; i++) {
-      if (!this.tracks[i] || this.tracks[i] <= nowMs) {
-        this.tracks[i] = nowMs + holdMs;
-        return i;
-      }
-    }
-
-    // 全满：默认返回 -1（这条不画）。沉浸式传了 neverDrop，
-    // 就挑最早空出来的那条复用 —— 宁可两条叠一下，也不让弹幕凭空消失。
-    if (this.neverDrop) {
-      let earliest = 0;
-      for (let i = 1; i < count; i++) {
-        if (this.tracks[i] < this.tracks[earliest]) {
-          earliest = i;
-        }
-      }
-      this.tracks[earliest] = nowMs + holdMs;
-      return earliest;
-    }
-
-    return -1;
-  }
-
-  /** 三种形态各自算 y：滚动与顶部从上往下排，底部从下往上 */
-  _yOf(bullet) {
-    const top =
-      bullet.track * this.trackHeight +
-      this.trackHeight * 0.5 +
-      this._paddingTop();
-    if (bullet.style !== "bottom") {
-      return top;
-    }
-    const areaHeight = this.height * this.options.area;
-    return (
-      areaHeight -
-      this._paddingBottom() -
-      bullet.track * this.trackHeight -
-      this.trackHeight * 0.5
+  /**
+   * 给一条弹幕找一个纵向位置（连续值，不再切格子）。
+   *
+   * 候选位置 = 最上面一条，以及每条同形态弹幕的下沿。
+   * 对每个候选，跟纵向重叠的那些比一次「会不会撞」：
+   *   · 前一条还没完全进画面 → 撞
+   *   · 前一条还没出左边界，新的这条到达左边界时它还在 → 撞
+   * 全都撞才叠一层（挑重叠最少的候选），不丢弹幕。
+   */
+  _placeY(cmt) {
+    const top = this._paddingTop() + cmt.height / 2;
+    const maxCenter = Math.max(
+      top,
+      this.height * this.options.area - this._paddingBottom() - cmt.height / 2
     );
+
+    const candidates = [cmt.style === "bottom" ? maxCenter : top];
+    for (const bullet of this.active) {
+      if (bullet.style !== cmt.style) {
+        continue;
+      }
+      const gap = (bullet.height + cmt.height) / 2 + 2;
+      candidates.push(cmt.style === "bottom" ? bullet.y - gap : bullet.y + gap);
+    }
+    candidates.sort((a, b) => (cmt.style === "bottom" ? b - a : a - b));
+
+    for (const y of candidates) {
+      if (y < top - 0.5 || y > maxCenter + 0.5) {
+        continue;
+      }
+      if (this._fits(y, cmt)) {
+        return y;
+      }
+    }
+
+    let best = cmt.style === "bottom" ? maxCenter : top;
+    let least = Infinity;
+    for (const y of candidates) {
+      if (y < top - 0.5 || y > maxCenter + 0.5) {
+        continue;
+      }
+      const hits = this._overlaps(y, cmt);
+      if (hits < least) {
+        least = hits;
+        best = y;
+      }
+    }
+    return best;
   }
 
+  _overlaps(y, cmt) {
+    let hits = 0;
+    for (const bullet of this.active) {
+      if (bullet.style !== cmt.style) {
+        continue;
+      }
+      if (Math.abs(bullet.y - y) >= (bullet.height + cmt.height) / 2) {
+        continue;
+      }
+      hits++;
+    }
+    return hits;
+  }
+
+  _fits(y, cmt) {
+    for (const bullet of this.active) {
+      if (bullet.style !== cmt.style) {
+        continue;
+      }
+      if (Math.abs(bullet.y - y) >= (bullet.height + cmt.height) / 2) {
+        continue;
+      }
+      if (cmt.style !== "scroll") {
+        if (bullet.life < bullet.maxLife) {
+          return false;
+        }
+        continue;
+      }
+      if (this._scrollCollides(bullet, cmt)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // weizhenye/Danmaku 的追溯判据：新的这条会不会追上前面那条
+  _scrollCollides(prev, cmt) {
+    const width = this.width;
+    const prevTotal = width + prev.textWidth;
+    const prevElapsed = (prevTotal * prev.life) / prev.maxLife;
+    if (prev.textWidth > prevElapsed) {
+      return true;
+    }
+    const prevLeftTime = prev.maxLife - prev.life;
+    const cmtTotal = width + cmt.textWidth;
+    const cmtArriveLeft = (cmt.maxLife * width) / cmtTotal;
+    return prevLeftTime > cmtArriveLeft;
+  }
+
+  _yOf(bullet) {
+    return bullet?.y ?? 0;
+  }
   // 绘制
   /**
    * 绘制循环。
@@ -439,14 +513,19 @@ export default class DanmakuLayer {
       if (dt > 0.05) {
         dt = 0.016;
       }
+      if (document.hidden) {
+        this._raf = requestAnimationFrame(loop);
+        return;
+      }
       const playing = nowMs - this.lastTickAt < PLAYING_WINDOW_MS;
       if (playing) {
         this._advance(dt);
       }
-      // 静止（没弹幕 / 暂停 / 关掉）时整帧跳过，连清屏都省了
-      if (this.active.length) {
+      // 暂停时不重画（画面没变），只有新弹幕进来（_dirty）才补一帧
+      if (this.active.length && (playing || this._dirty)) {
         this._render();
-      } else if (!this._cleared) {
+        this._dirty = false;
+      } else if (!this.active.length && !this._cleared) {
         // 画面上最后一条刚消失：补一次清屏再进入静止
         this._render();
         this._cleared = true;
@@ -496,9 +575,15 @@ export default class DanmakuLayer {
     ctx.lineJoin = "round";
     ctx.lineWidth = 2;
 
-    for (let i = 0; i < this.active.length; i++) {
-      const b = this.active[i];
-      const y = this._yOf(b);
+    // 两趟画：普通弹幕先，彩色（会员）弹幕最后，保证不被盖住。
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < this.active.length; i++) {
+        const b = this.active[i];
+        const colored = b.color && b.color.toLowerCase() !== "#ffffff";
+        if (pass === 0 ? colored : !colored) {
+          continue;
+        }
+        const y = this._yOf(b);
       ctx.save();
       ctx.globalAlpha = this.options.opacity * b.alpha;
 
@@ -524,12 +609,17 @@ export default class DanmakuLayer {
         ctx.fill();
       }
 
-      ctx.font = this._font(b.style, b.fontSize);
-      ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
-      ctx.strokeText(b.text, b.x, y);
-      ctx.fillStyle = b.color;
-      ctx.fillText(b.text, b.x, y);
+      if (b.bitmap) {
+        ctx.drawImage(b.bitmap, b.x - b.padX, y - b.bmpH / 2, b.bmpW, b.bmpH);
+      } else {
+        ctx.font = this._font(b.style, b.fontSize);
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.strokeText(b.text, b.x, y);
+        ctx.fillStyle = b.color;
+        ctx.fillText(b.text, b.x, y);
+      }
       ctx.restore();
+      }
     }
   }
 
