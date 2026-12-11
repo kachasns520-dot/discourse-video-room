@@ -100,6 +100,23 @@ export default class VideoRoomDanmakuList extends Component {
   @tracked pendingCount = 0;
   @tracked loading = false;
   @tracked error = false;
+  // 自动跟随播放进度：面板开着时对一次表，当前那条快出可视区才滚。
+  @tracked following = true;
+  @tracked activeIndex = -1;
+  followTimer = null;
+  // 上一次由我们设定的 scrollTop：差值一大就说明是用户自己滑的
+  programmaticTop = -1;
+  programmaticAt = 0;
+  locateSerial = 0;
+  cadence = 0;
+  lastSeenMs = null;
+  idleTicks = 0;
+  animRaf = null;
+  animating = false;
+  locating = false;
+  intentHandler = null;
+  keyHandler = null;
+  visHandler = null;
   pending = new Map();
   generation = 0;
   raf = null;
@@ -194,6 +211,14 @@ export default class VideoRoomDanmakuList extends Component {
     });
     this.resizeObserver.observe(element);
     await this.refreshSnapshot(this.args.getCurrentMs?.() || 0);
+    // 首屏那次滚动是 refreshSnapshot 干的，别把它当成用户自己滑的
+    this.programmaticTop = element.scrollTop;
+    this.programmaticAt = Date.now();
+    this.following = true;
+    this.attachIntent(element);
+    this.visHandler = () => this.syncSampling();
+    document.addEventListener("visibilitychange", this.visHandler);
+    this.syncSampling();
   }
 
   @action
@@ -211,6 +236,13 @@ export default class VideoRoomDanmakuList extends Component {
   @action
   unmount() {
     this.generation++;
+    this.stopSampling();
+    this.cancelAutoScroll();
+    this.detachIntent();
+    if (this.visHandler) {
+      document.removeEventListener("visibilitychange", this.visHandler);
+      this.visHandler = null;
+    }
     cancelAnimationFrame(this.raf);
     this.resizeObserver?.disconnect();
     this.activeSession?.listeners.delete(this.listener);
@@ -297,7 +329,9 @@ export default class VideoRoomDanmakuList extends Component {
         ) {
           return;
         }
-        this.element.scrollTop = index * ROW_HEIGHT + (anchor?.offset || 0);
+        this.programmaticTop = index * ROW_HEIGHT + (anchor?.offset || 0);
+        this.programmaticAt = Date.now();
+        this.element.scrollTop = this.programmaticTop;
         this.scrollTop = this.element.scrollTop;
         this.loadVisible();
       });
@@ -312,6 +346,252 @@ export default class VideoRoomDanmakuList extends Component {
     }
   }
 
+  // ---- 跟随采样：只在「列表开着 + 视频在播 + 页面可见 + 当前屏」时跑 ----
+
+  startSampling() {
+    this.setCadence(500);
+  }
+
+  stopSampling() {
+    if (this.followTimer) {
+      clearInterval(this.followTimer);
+      this.followTimer = null;
+    }
+  }
+
+  // 播放状态、可见性、开关变化都从这里同步：条件不满足时定时器一个都不留。
+  syncSampling() {
+    if (this.open && !document.hidden) {
+      this.setCadence(this.cadence || 500);
+    } else {
+      this.cadence = 0;
+      this.stopSampling();
+    }
+  }
+
+  setCadence(interval) {
+    if (this.followTimer && this.cadence === interval) {
+      return;
+    }
+    this.stopSampling();
+    this.cadence = interval;
+    if (interval && this.open && !document.hidden) {
+      this.followTimer = setInterval(() => this.followTick(), interval);
+    }
+  }
+
+  followTick() {
+    if (!this.following || !this.snapshot) {
+      return;
+    }
+    const ms = this.args.getCurrentMs?.();
+    if (ms == null) {
+      return;
+    }
+    // 暂停 / 缓冲时进度不动：连续两拍没变就降到 2 秒一拍，
+    // 恢复了立刻回到 500ms。跨域 iframe 读不到 video，只能这样判。
+    if (ms === this.lastSeenMs) {
+      this.idleTicks += 1;
+    } else {
+      this.idleTicks = 0;
+      this.lastSeenMs = ms;
+    }
+    this.setCadence(this.idleTicks >= 2 ? 2000 : 500);
+    this.prefetchAhead(ms);
+    this.locateAt(ms);
+  }
+
+  /**
+   * 下一分钟的静默预取。
+   * 播放到本分钟只剩 15 秒时提前把下一分钟取回来，
+   * 正常播放跨分钟就不会出现「先粗跳再精跳」。
+   */
+  prefetchAhead(ms) {
+    const snapshot = this.snapshot;
+    if (!snapshot) {
+      return;
+    }
+    const minute = Math.floor(ms / 60000);
+    const next = minute + 1;
+    if ((minute + 1) * 60000 - ms > 15000) {
+      return;
+    }
+    if (!snapshot.buckets.some((b) => b.minute === next)) {
+      return;
+    }
+    if (snapshot.loaded.has(next) || snapshot.loading.has(next)) {
+      return;
+    }
+    const run = () => snapshot.ensureMinute(next).catch(() => {});
+    if (window.requestIdleCallback) {
+      window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      setTimeout(run, 32);
+    }
+  }
+
+  /**
+   * 定位到某一毫秒。
+   *
+   * 关键点：目标分钟还没加载时先等数据、视图原地不动，
+   * 数据到位后只写一次 scrollTop —— 不会先粗跳一下再精跳。
+   */
+  async locateAt(ms, { animate = false } = {}) {
+    const snapshot = this.snapshot;
+    const element = this.element;
+    if (!snapshot || !element) {
+      return;
+    }
+    const serial = (this.locateSerial = (this.locateSerial || 0) + 1);
+    const minute = Math.floor(ms / 60000);
+    const bucket = snapshot.buckets.some((b) => b.minute === minute);
+    if (bucket && !snapshot.loaded.has(minute)) {
+      this.locating = true;
+      try {
+        await snapshot.ensureMinute(minute);
+      } catch {
+        // 取不到就保持当前视图，别把列表甩到一片空白
+      }
+      this.locating = false;
+      if (serial !== this.locateSerial || !this.element) {
+        return;
+      }
+    }
+
+    const index = snapshot.indexAt(ms);
+    if (index !== this.activeIndex) {
+      this.activeIndex = index;
+    }
+
+    const viewport = element.clientHeight || this.viewportHeight || 240;
+    const top = index * ROW_HEIGHT;
+    const current = element.scrollTop;
+    const outside =
+      top < current + ROW_HEIGHT * 2 || top > current + viewport - ROW_HEIGHT * 2;
+    if (!outside && !animate) {
+      return;
+    }
+    const max = Math.max(0, element.scrollHeight - viewport);
+    const target = Math.max(0, Math.min(top - viewport / 2, max));
+    if (animate) {
+      this.animateScrollTo(target);
+    } else {
+      this.setScrollTop(target);
+    }
+  }
+
+  setScrollTop(target) {
+    const element = this.element;
+    if (!element) {
+      return;
+    }
+    this.programmaticTop = target;
+    this.programmaticAt = Date.now();
+    element.scrollTop = target;
+    this.scrollTop = element.scrollTop;
+    this.loadVisible();
+  }
+
+  // 自己写缓动，不用 scrollTo({ behavior: "smooth" })：
+  // 浏览器那套没法逐帧控制，也分不清「我们滚的」和「用户滚的」。
+  animateScrollTo(target) {
+    const element = this.element;
+    if (!element) {
+      return;
+    }
+    this.cancelAutoScroll();
+    const from = element.scrollTop;
+    const distance = target - from;
+    if (Math.abs(distance) < 4) {
+      this.setScrollTop(target);
+      return;
+    }
+    const duration = 200;
+    const startedAt = performance.now();
+    const step = (now) => {
+      if (!this.element) {
+        this.animRaf = null;
+        this.animating = false;
+        return;
+      }
+      const progress = Math.min(1, (now - startedAt) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      this.animating = true;
+      this.programmaticTop = from + distance * eased;
+      this.programmaticAt = Date.now();
+      element.scrollTop = this.programmaticTop;
+      if (progress < 1) {
+        this.animRaf = requestAnimationFrame(step);
+      } else {
+        this.animRaf = null;
+        this.animating = false;
+        this.scrollTop = element.scrollTop;
+        this.loadVisible();
+      }
+    };
+    this.animRaf = requestAnimationFrame(step);
+  }
+
+  cancelAutoScroll() {
+    if (this.animRaf) {
+      cancelAnimationFrame(this.animRaf);
+      this.animRaf = null;
+    }
+    this.animating = false;
+  }
+
+  // 显式意图：轮子 / 手指 / 指针一碰就立刻交还控制权，0 延迟。
+  attachIntent(element) {
+    this.intentHandler = () => this.grabControl();
+    this.keyHandler = (event) => {
+      if (
+        ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(
+          event.key
+        )
+      ) {
+        this.grabControl();
+      }
+    };
+    element.addEventListener("wheel", this.intentHandler, { passive: true });
+    element.addEventListener("touchstart", this.intentHandler, {
+      passive: true,
+    });
+    element.addEventListener("pointerdown", this.intentHandler, {
+      passive: true,
+    });
+    element.addEventListener("keydown", this.keyHandler);
+  }
+
+  detachIntent() {
+    const element = this.element;
+    if (!element || !this.intentHandler) {
+      return;
+    }
+    element.removeEventListener("wheel", this.intentHandler);
+    element.removeEventListener("touchstart", this.intentHandler);
+    element.removeEventListener("pointerdown", this.intentHandler);
+    element.removeEventListener("keydown", this.keyHandler);
+    this.intentHandler = null;
+    this.keyHandler = null;
+  }
+
+  grabControl() {
+    this.cancelAutoScroll();
+    if (this.following) {
+      this.following = false;
+    }
+  }
+
+  @action
+  resumeFollow() {
+    this.following = true;
+    const ms = this.args.getCurrentMs?.();
+    if (ms != null) {
+      this.locateAt(ms, { animate: true });
+    }
+    this.syncSampling();
+  }
+
   @action
   onScroll() {
     if (this.raf) {
@@ -321,6 +601,16 @@ export default class VideoRoomDanmakuList extends Component {
       this.raf = null;
       if (!this.element) {
         return;
+      }
+      // 自己写的缓动期间，每一帧都是我们设的值；这时不判「用户滑了」。
+      // 意图事件已经在上游把 following 关掉了，这里只是兜底
+      // （拖原生滚动条、浏览器滚动锚定修正这类没有意图事件的滚动）。
+      if (
+        !this.animating &&
+        Date.now() - this.programmaticAt > 400 &&
+        Math.abs(this.element.scrollTop - this.programmaticTop) > 24
+      ) {
+        this.following = false;
       }
       this.scrollTop = this.element.scrollTop;
       this.loadVisible();
@@ -364,7 +654,14 @@ export default class VideoRoomDanmakuList extends Component {
 
   @action
   currentPosition() {
-    this.refreshSnapshot(this.args.getCurrentMs?.() || 0);
+    const ms = this.args.getCurrentMs?.() || 0;
+    this.following = true;
+    if (this.snapshot) {
+      this.locateAt(ms, { animate: true });
+      this.syncSampling();
+      return;
+    }
+    this.refreshSnapshot(ms);
   }
 
   @action
@@ -585,7 +882,7 @@ export default class VideoRoomDanmakuList extends Component {
               <div class="dm-list__slot" style={{entry.style}}>
                 {{#if entry.row}}
                   {{#let entry.row as |row|}}
-                    <div class="dm-list__row">
+                    <div class="dm-list__row {{if (eq entry.index this.activeIndex) 'is-current'}}">
                       <button
                         class="dm-list__time"
                         title={{i18n "video_room.seek_to_here"}}
@@ -722,6 +1019,17 @@ export default class VideoRoomDanmakuList extends Component {
                 "video_room.no_danmaku"
               }}</div>{{/unless}}
         </div>
+        {{#unless this.following}}
+          <button
+            class="dm-list__follow"
+            type="button"
+            {{on "click" this.resumeFollow}}
+          >
+            {{dIcon "arrow-down"}}<span>{{i18n
+                "video_room.current_position"
+              }}</span>
+          </button>
+        {{/unless}}
       </div>
     {{/if}}
   </template>

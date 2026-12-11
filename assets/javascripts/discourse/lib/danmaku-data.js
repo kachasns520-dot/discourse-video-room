@@ -76,15 +76,39 @@ export class DanmakuSnapshot {
     return this.buckets[lo];
   }
 
+  // 分钟桶与桶内行都走二分：跨分钟定位要在这个函数上反复调用，
+  // 线性 find 在两百多分钟的视频上会变成每拍几百次比较。
   indexAt(ms) {
     const minute = Math.floor(ms / MINUTE_MS);
-    const bucket = this.buckets.find((b) => b.minute >= minute);
+    let lo = 0;
+    let hi = this.buckets.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.buckets[mid].minute < minute) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const bucket = this.buckets[lo];
     if (!bucket) {
       return Math.max(0, this.total - 1);
     }
     const rows = this.loaded.get(bucket.minute);
-    const offset = rows?.findIndex((r) => r.at_ms >= ms) ?? 0;
-    return bucket.start + Math.max(0, offset);
+    if (!rows) {
+      return bucket.start;
+    }
+    let a = 0;
+    let b = rows.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (rows[m].at_ms < ms) {
+        a = m + 1;
+      } else {
+        b = m;
+      }
+    }
+    return bucket.start + a;
   }
 
   rowAt(index) {
@@ -94,14 +118,32 @@ export class DanmakuSnapshot {
 
   async ensureMinute(minute) {
     if (this.loaded.has(minute)) {
-      return;
+      return this.loaded.get(minute);
     }
     if (this.loading.has(minute)) {
       return this.loading.get(minute);
     }
-    const task = this.request(minute, this.id).then((rows) =>
-      this.loaded.set(minute, rows)
-    );
+    // 弱网下一分钟可能卡很久：8 秒判失败，再给一次重试的机会，
+    // 不重试的话列表会一直停在「定位中」，用户只能自己关掉重开。
+    const task = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const rows = await Promise.race([
+            this.request(minute, this.id),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error("minute timeout")), 8000)
+            ),
+          ]);
+          this.loaded.set(minute, rows);
+          return rows;
+        } catch (error) {
+          if (attempt === 1) {
+            throw error;
+          }
+        }
+      }
+      return [];
+    })();
     this.loading.set(minute, task);
     try {
       await task;

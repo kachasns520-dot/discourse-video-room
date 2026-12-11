@@ -1795,6 +1795,7 @@ body:has(#reply-control.open) .vrp {
 }
 
 .dm-list {
+  position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2076,6 +2077,7 @@ body:has(#reply-control.open) .vrp {
 
 // 40px 与 danmaku-data.js 的 ROW_HEIGHT 一致；菜单浮层不能改变行高。
 .dm-list {
+  position: relative;
   &__toolbar {
     display: flex;
     gap: 6px;
@@ -2283,4 +2285,39 @@ html
   .cooked
   > .lazy-video-wrapper {
   margin-block: 0;
+}
+
+// 弹幕列表：实时跟随播放进度
+// 当前在播的那一条：淡底 + 左侧一条强调线，不抢正文颜色
+.dm-list__row.is-current {
+  background: var(--primary-very-low);
+  box-shadow: inset 2px 0 0 var(--tertiary);
+}
+
+// 用户自己往上滑之后浮出来的「回到当前进度」
+.dm-list__follow {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--primary-low);
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--primary);
+  font-size: var(--font-down-1);
+  cursor: pointer;
+}
+
+.dm-list__follow:hover {
+  background: var(--primary-low);
+}
+
+// 弹幕列表滚动区：把重排/重绘锁在容器里，滚动不要传给外层（沉浸页竖向换屏）
+.dm-list__body {
+  contain: layout paint;
+  overscroll-behavior: contain;
 }

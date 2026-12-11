@@ -1900,7 +1900,6 @@ export default class VideoRoomImmersive extends Component {
           @onClose={{this.closeSheet}}
           @onFocus={{this.focusDanmakuInput}}
           @onInput={{this.updateDraft}}
-          @onLocate={{this.locateCurrent}}
           @onPickColor={{this.pickColor}}
           @onPickStyle={{this.pickStyle}}
           @onSeek={{this.seekTo}}

@@ -55,17 +55,6 @@ export default class VideoRoomDanmakuPanel extends Component {
           }}
         </button>
       </div>
-      {{! 「定位到当前进度」从列表工具栏搬到这里：它原来独占 36px 一行，
-          而这一行平时只有它一个按钮。放顶栏后省掉整行，列表多出 36px。 }}
-      <button
-        aria-label={{i18n "video_room.current_position"}}
-        class="vr-immersive__dm-locate"
-        title={{i18n "video_room.current_position"}}
-        type="button"
-        {{on "click" @onLocate}}
-      >
-        {{dIcon "crosshairs"}}
-      </button>
       <button
         aria-label={{i18n "video_room.collapse"}}
         class="vr-immersive__dm-close"

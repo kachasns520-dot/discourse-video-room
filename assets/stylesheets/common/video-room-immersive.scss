@@ -481,6 +481,7 @@
   // flex-grow 必须是 0：写 1 时它会去吃面板的全部 max-height，
   // 只有两条弹幕时面板仍是半屏、下面 150px 全白。
   .dm-list {
+    position: relative;
     position: static;
     flex: 0 1 auto;
     width: 100%;
@@ -498,6 +499,8 @@
   // 这里不能再写 flex-grow：面板是 flex column，任何 grow > 0 的元素
   // 都会被撑到面板的 max-height，结果就是「0 条弹幕也占半屏」。
   .dm-list__body {
+    contain: layout paint;
+    overscroll-behavior: contain;
     flex: 0 0 auto;
     min-height: 0;
     max-height: 40vh;
@@ -602,31 +605,6 @@
 
   &.is-on {
     background: rgb(var(--tertiary-rgb), 0.18);
-    color: var(--tertiary);
-  }
-}
-
-// 顶栏的「定位到当前进度」：图标按钮，与右边那颗关闭键同尺寸同底色。
-// 它原来在列表工具栏里独占一行（36px），搬上来后那一行只在
-// 「有新弹幕 / 加载中 / 出错」时出现，平时是 0 高度。
-.vr-immersive__dm-locate {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-inline-start: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(var(--primary-rgb), 0.08);
-  color: var(--primary-medium);
-  cursor: pointer;
-
-  &:hover,
-  &:focus-visible {
-    background: rgb(var(--tertiary-rgb), 0.16);
     color: var(--tertiary);
   }
 }
