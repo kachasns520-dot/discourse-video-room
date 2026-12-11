@@ -1466,3 +1466,25 @@ body:has(#reply-control.open) .vr-immersive {
 .vr-immersive__slide:has(.vr-immersive__frame--yt) .vr-immersive__bottom {
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
+
+
+// 「更多视频」那段正文里，YouTube 的播放器是一个 div.youtube-onebox（高 0、自带 12px 下边距）。
+// 收掉它，并把前后两段文字的边距一起清掉。
+.vr-immersive__detail-body
+  > :is(.youtube-onebox, .lazy-video-container, .video-container) {
+  display: none;
+  margin-block: 0;
+}
+
+.vr-immersive__detail-body
+  > p:has(
+    + :is(.youtube-onebox, .lazy-video-container, .lazy-video-wrapper, .kpv-source-line)
+  ) {
+  margin-bottom: 0;
+}
+
+.vr-immersive__detail-body
+  > :is(.youtube-onebox, .lazy-video-container, .lazy-video-wrapper, .kpv-source-line)
+  + p {
+  margin-top: 0;
+}
