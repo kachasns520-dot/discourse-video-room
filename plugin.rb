@@ -92,8 +92,10 @@ after_initialize do
 
   # 预加载：列表一页 30 条，逐条查 TopicMeta 就是 30 次 SQL。
   # 官方口子是 register_topic_preloader_associations（discourse-solved 也是这么挂的）。
-  register_topic_preloader_associations(:video_room_topic_meta)
+  # 必须先给 Topic 挂上关联，再登记 preloader；反过来会在列表序列化前
+  # 出现 AssociationNotFoundError（PC /video-room 的分类列表就因此 500）。
   ::Topic.prepend(::VideoRoom::TopicExtension)
+  register_topic_preloader_associations(:video_room_topic_meta)
 
   # 用户被彻底删除时，把他在弹幕里留下的内容一起软删。
   #
