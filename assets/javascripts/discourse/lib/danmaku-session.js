@@ -54,6 +54,19 @@ export default class DanmakuSession {
     return `/video-room/danmaku/${this.topicId}/${this.videoIndex}`;
   }
 
+  // 弹幕按钮要显示这一集的真实总数，而不是当前只加载进 rows 的那一页。
+  get totalCount() {
+    if (!this.bucketCounts) {
+      return this.rows.length;
+    }
+
+    let total = 0;
+    for (const count of this.bucketCounts.values()) {
+      total += count;
+    }
+    return total;
+  }
+
   /**
    * 订阅别人发的新弹幕。重复调用只保留一条订阅。
    * @param {object} messageBus `service:message-bus` 的实例
@@ -266,6 +279,9 @@ export default class DanmakuSession {
     }
     const minute = Math.floor((Number(row.at_ms) || 0) / MINUTE_MS);
     this.bucketCounts?.set(minute, (this.bucketCounts.get(minute) || 0) + 1);
+    // 列表用它判断「有新弹幕」；不调用 onAppend，避免画面再画一遍。
+    this.listeners.forEach((listener) => listener(row));
+    this.snapshotId = Math.max(this.snapshotId, row.id);
     this.#emit();
   }
 
@@ -335,6 +351,9 @@ export default class DanmakuSession {
       (data.buckets || []).map((b) => [b.minute, b.count])
     );
     (data.danmaku || []).forEach((row) => insertRow(this.rows, row));
+    // 导入量超过首屏 2000 条时，手动刚发的那条可能不在第一页；
+    // 服务端单独带回本人最近的弹幕，刷新后仍然能上屏。
+    (data.mine || []).forEach((row) => insertRow(this.rows, row));
 
     const cursorMinute = data.next_cursor
       ? Math.floor(data.next_cursor.at_ms / MINUTE_MS)

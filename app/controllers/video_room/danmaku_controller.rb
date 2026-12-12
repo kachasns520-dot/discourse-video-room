@@ -19,6 +19,7 @@ module ::VideoRoom
     def index
       render json: {
                danmaku: serialize_list,
+               mine: serialize_mine,
                buckets: bucket_counts,
                snapshot_id: snapshot_id,
                next_cursor: @next_cursor,
@@ -167,6 +168,21 @@ module ::VideoRoom
         @next_cursor = { at_ms: rows.last.at_ms, id: rows.last.id }
       end
       rows.map { |row| serialize(row) }
+    end
+
+    # 首屏/刷新时单独带回本人最近的弹幕。导入可能把前 2000 条占满，
+    # 手动刚发的那条不一定在第一页；它仍然应该出现在画面上。
+    def serialize_mine
+      return [] if current_user.nil? || params[:metadata_only] == "true"
+
+      clip_scope
+        .where(user_id: current_user.id)
+        .includes(:user)
+        .reorder(id: :desc)
+        .limit(MAX_LIST)
+        .to_a
+        .reverse
+        .map { |row| serialize(row) }
     end
 
     def serialize(row)

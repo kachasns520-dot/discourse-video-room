@@ -4,6 +4,7 @@ import { cached, tracked } from "@glimmer/tracking";
 import { concat } from "@ember/helper";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
+import { scheduleOnce } from "@ember/runloop";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
@@ -399,6 +400,12 @@ export default class VideoRoomImmersive extends Component {
     return this.currentVideo?.kind !== "bilibili";
   }
 
+  get danmakuCount() {
+    // 先读 tracked 的 danmakuRows，保证 session 加载出新行时模板会重算。
+    const loaded = this.danmakuRows.length;
+    return this.session?.totalCount ?? loaded;
+  }
+
   // 测试用：暂时不渲染透明区，让 B 站自带的键直接接收点击。
   get showFullscreenButton() {
     return false;
@@ -578,7 +585,8 @@ export default class VideoRoomImmersive extends Component {
     const hit = this.slideCache.get(slide.id);
     if (hit) {
       this.#applySlideData(hit);
-      this.#remountPlayer();
+      // #applySlideData 只改状态，视频节点要等这一轮渲染后才换成新 src。
+      // 这里直接 remount 会拿到还没有 src 的旧节点，刷新首屏因此黑屏。
       this.#loadDanmakuInBackground();
       this.prefetchNeighbours();
       return;
@@ -605,8 +613,7 @@ export default class VideoRoomImmersive extends Component {
     this.slideCache.set(slide.id, payload);
     this.#applySlideData(payload);
 
-    // 换屏后自己重挂播放器
-    this.#remountPlayer();
+    // 换屏后自己重挂播放器；实际挂载点在同一轮渲染之后。
     this.#loadDanmakuInBackground();
     this.prefetchNeighbours();
   }
@@ -1565,11 +1572,25 @@ export default class VideoRoomImmersive extends Component {
    * 画面直接变黑（实测换到第 5 集 iframe 与 video 都是 0 个）。
    */
   #remountPlayer() {
+    if (this.destroyed) {
+      return;
+    }
     this.#syncAspect();
     const video = this.currentVideo;
 
     if (!video) {
       this.#teardownPlayer();
+      return;
+    }
+
+    // registerVideo/registerYoutubeHost 可能在 afterRender 之前已经挂好同一个源；
+    // 这时再 remount 会把刚起来的 HLS 请求掐掉，画面黑屏。
+    if (
+      video.kind === "file" &&
+      this.player?.kind === "file" &&
+      this.player.video === this.videoElement &&
+      this.player.src === (video.src || "")
+    ) {
       return;
     }
 
@@ -1673,6 +1694,9 @@ export default class VideoRoomImmersive extends Component {
     this.readPostState();
     this.slideReady = true;
     this.noVideo = !this.videos.length;
+    // 视频节点的 src 是这次 tracked 状态改完后才渲染的，必须等 afterRender
+    // 再挂播放器，否则会拿空 src 建 FilePlayer，HLS 永远 attach 不上。
+    scheduleOnce("afterRender", this, this.#remountPlayer);
   }
 
   <template>
@@ -1819,7 +1843,7 @@ export default class VideoRoomImmersive extends Component {
                 @commentCount={{this.commentCount}}
                 @creator={{this.creator}}
                 @danmakuAvailable={{this.danmakuAvailable}}
-                @danmakuCount={{this.danmakuRows.length}}
+                @danmakuCount={{this.danmakuCount}}
                 @following={{this.following}}
                 @likeCount={{this.likeCountView}}
                 @liked={{this.liked}}
@@ -1889,7 +1913,7 @@ export default class VideoRoomImmersive extends Component {
           @canSend={{this.canSend}}
           @canSubmit={{this.canSubmit}}
           @color={{this.color}}
-          @count={{this.danmakuRows.length}}
+          @count={{this.danmakuCount}}
           @danmakuOn={{this.danmakuOn}}
           @draft={{this.draft}}
           @getCurrentMs={{this.listCurrentMs}}

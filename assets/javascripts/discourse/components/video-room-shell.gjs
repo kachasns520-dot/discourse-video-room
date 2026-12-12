@@ -155,6 +155,12 @@ export default class VideoRoomShell extends Component {
     return this.videos[this.videoIndex] || null;
   }
 
+  get danmakuCount() {
+    // 先读 tracked 的 danmakuRows，保证 session 加载出新行时模板会重算。
+    const loaded = this.danmakuRows.length;
+    return this.session?.totalCount ?? loaded;
+  }
+
   get hasCollection() {
     return this.videos.length > 1;
   }
@@ -1358,7 +1364,7 @@ export default class VideoRoomShell extends Component {
           >
             {{dIcon "comment-dots"}}
           </button>
-          <span class="vrp__count">{{this.danmakuRows.length}}</span>
+          <span class="vrp__count">{{this.danmakuCount}}</span>
         </form>
       </section>
 
