@@ -15,6 +15,7 @@ import { DanmakuSnapshot, ROW_HEIGHT } from "../lib/danmaku-data.js";
 
 // 等 session 首屏请求的上限。超过就当作失败，让 UI 显示重试，不是无限转圈。
 const LOAD_WAIT_MS = 8000;
+const WINDOW_CHUNK = 4;
 
 /**
  * 列表要从哪个分钟开始加载。
@@ -95,8 +96,10 @@ export default class VideoRoomDanmakuList extends Component {
 
   @tracked snapshot = null;
   @tracked revision = 0;
-  @tracked scrollTop = 0;
+  @tracked windowStart = 0;
+  @tracked windowEnd = 0;
   @tracked viewportHeight = 240;
+  scrollTop = 0;
   @tracked pendingCount = 0;
   @tracked loading = false;
   @tracked error = false;
@@ -122,6 +125,12 @@ export default class VideoRoomDanmakuList extends Component {
   raf = null;
   element = null;
   activeSession = null;
+  scrollHandler = null;
+  visibleTimer = null;
+  loadingVisible = false;
+  pendingVisible = false;
+  visibleStart = -1;
+  visibleEnd = -1;
 
   get total() {
     return this.snapshot?.total || 0;
@@ -133,11 +142,8 @@ export default class VideoRoomDanmakuList extends Component {
 
   get rows() {
     const revision = this.revision;
-    const start = Math.max(0, Math.floor(this.scrollTop / ROW_HEIGHT) - 8);
-    const end = Math.min(
-      this.total,
-      Math.ceil((this.scrollTop + this.viewportHeight) / ROW_HEIGHT) + 8
-    );
+    const start = this.windowStart;
+    const end = this.windowEnd;
     return Array.from({ length: Math.max(0, end - start) }, (_, offset) => {
       const index = start + offset;
       const row = this.snapshot.rowAt(index);
@@ -208,12 +214,16 @@ export default class VideoRoomDanmakuList extends Component {
     this.resizeObserver?.disconnect();
     this.resizeObserver = new ResizeObserver(() => {
       this.viewportHeight = element.clientHeight || 240;
+      this.updateWindow();
     });
     this.resizeObserver.observe(element);
+    this.scrollHandler = () => this.onScroll();
+    element.addEventListener("scroll", this.scrollHandler, { passive: true });
     await this.refreshSnapshot(this.args.getCurrentMs?.() || 0);
     // 首屏那次滚动是 refreshSnapshot 干的，别把它当成用户自己滑的
     this.programmaticTop = element.scrollTop;
     this.programmaticAt = Date.now();
+    this.updateWindow();
     this.following = true;
     this.attachIntent(element);
     this.visHandler = () => this.syncSampling();
@@ -239,6 +249,20 @@ export default class VideoRoomDanmakuList extends Component {
     this.stopSampling();
     this.cancelAutoScroll();
     this.detachIntent();
+    if (this.visibleTimer) {
+      clearTimeout(this.visibleTimer);
+      this.visibleTimer = null;
+    }
+    if (this.scrollHandler) {
+      this.element?.removeEventListener("scroll", this.scrollHandler);
+      this.scrollHandler = null;
+    }
+    this.loadingVisible = false;
+    this.pendingVisible = false;
+    this.visibleStart = -1;
+    this.visibleEnd = -1;
+    this.windowStart = 0;
+    this.windowEnd = 0;
     if (this.visHandler) {
       document.removeEventListener("visibilitychange", this.visHandler);
       this.visHandler = null;
@@ -299,6 +323,8 @@ export default class VideoRoomDanmakuList extends Component {
         return;
       }
       this.snapshot = snapshot;
+      this.visibleStart = -1;
+      this.visibleEnd = -1;
       this.closeRowMenu();
       for (const id of this.pending.keys()) {
         if (id <= snapshot.id) {
@@ -333,6 +359,9 @@ export default class VideoRoomDanmakuList extends Component {
         this.programmaticAt = Date.now();
         this.element.scrollTop = this.programmaticTop;
         this.scrollTop = this.element.scrollTop;
+        this.visibleStart = -1;
+        this.visibleEnd = -1;
+        this.updateWindow();
         this.loadVisible();
       });
     } catch {
@@ -489,6 +518,7 @@ export default class VideoRoomDanmakuList extends Component {
     this.programmaticAt = Date.now();
     element.scrollTop = target;
     this.scrollTop = element.scrollTop;
+    this.updateWindow();
     this.loadVisible();
   }
 
@@ -520,6 +550,7 @@ export default class VideoRoomDanmakuList extends Component {
       this.programmaticTop = from + distance * eased;
       this.programmaticAt = Date.now();
       element.scrollTop = this.programmaticTop;
+      this.updateWindow();
       if (progress < 1) {
         this.animRaf = requestAnimationFrame(step);
       } else {
@@ -592,6 +623,37 @@ export default class VideoRoomDanmakuList extends Component {
     this.syncSampling();
   }
 
+  updateWindow() {
+    const element = this.element;
+    if (!element) {
+      return;
+    }
+    const top = element.scrollTop;
+    this.scrollTop = top;
+    const total = this.total;
+    const first = Math.max(0, Math.floor(top / ROW_HEIGHT) - 8);
+    const last = Math.ceil((top + this.viewportHeight) / ROW_HEIGHT) + 8;
+    // 8 行一组对齐：同一组内滑动不触发 Ember 重算。
+    // 行仍然按原生 scroll 自己移动，窗口边界只负责补上下 overscan。
+    const start = Math.floor(first / WINDOW_CHUNK) * WINDOW_CHUNK;
+    const end = Math.min(total, Math.ceil(last / WINDOW_CHUNK) * WINDOW_CHUNK);
+    if (start !== this.windowStart || end !== this.windowEnd) {
+      this.windowStart = start;
+      this.windowEnd = end;
+    }
+  }
+
+  scheduleVisibleLoad() {
+    if (this.visibleTimer) {
+      clearTimeout(this.visibleTimer);
+    }
+    // 惯性甩动期间只更新窗口，不解析/合并分钟桶；停稳后再补数据。
+    this.visibleTimer = setTimeout(() => {
+      this.visibleTimer = null;
+      this.loadVisible();
+    }, 100);
+  }
+
   @action
   onScroll() {
     if (this.raf) {
@@ -612,14 +674,18 @@ export default class VideoRoomDanmakuList extends Component {
       ) {
         this.following = false;
       }
-      this.scrollTop = this.element.scrollTop;
-      this.loadVisible();
+      this.updateWindow();
+      this.scheduleVisibleLoad();
     });
   }
 
-  async loadVisible() {
+  async loadVisible(force = false) {
     const snapshot = this.snapshot;
     if (!snapshot) {
+      return;
+    }
+    if (this.loadingVisible) {
+      this.pendingVisible = true;
       return;
     }
     const start = Math.max(0, Math.floor(this.scrollTop / ROW_HEIGHT) - 8);
@@ -627,14 +693,26 @@ export default class VideoRoomDanmakuList extends Component {
       snapshot.total,
       start + Math.ceil(this.viewportHeight / ROW_HEIGHT) + 24
     );
+    if (!force && start === this.visibleStart && end === this.visibleEnd) {
+      return;
+    }
+    this.visibleStart = start;
+    this.visibleEnd = end;
+    this.loadingVisible = true;
     try {
-      await snapshot.ensureWindow(start, end);
-      if (snapshot === this.snapshot) {
+      const added = await snapshot.ensureWindow(start, end);
+      if (snapshot === this.snapshot && added) {
         this.revision++;
       }
     } catch {
       if (snapshot === this.snapshot) {
         this.error = true;
+      }
+    } finally {
+      this.loadingVisible = false;
+      if (this.pendingVisible) {
+        this.pendingVisible = false;
+        this.loadVisible();
       }
     }
   }
@@ -668,7 +746,7 @@ export default class VideoRoomDanmakuList extends Component {
   retry() {
     if (this.snapshot) {
       this.error = false;
-      this.loadVisible();
+      this.loadVisible(true);
     } else {
       this.currentPosition();
     }
@@ -867,7 +945,6 @@ export default class VideoRoomDanmakuList extends Component {
           {{didInsert this.mount}}
           {{willDestroy this.unmount}}
           {{didUpdate this.updateSession @session @baseUrl}}
-          {{on "scroll" this.onScroll}}
         >
           {{! 快照已拿到（知道总条数）但这一屏还一条都没加载出来时，
               不要让用户盯着一片空白：他刚刚看到的计数是 913，

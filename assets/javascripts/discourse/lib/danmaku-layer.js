@@ -504,12 +504,11 @@ export default class DanmakuLayer {
     let last = performance.now();
     const loop = () => {
       const nowMs = performance.now();
-      let dt = (nowMs - last) / 1000;
+      // 必须用真实时间差：主线程被列表/其他任务卡住时，
+      // 如果像以前那样把 >50ms 压成 16ms，弹幕会持续慢动作。
+      // 切后台分支不会 _advance，回到前台时 last 也已经刷新。
+      let dt = Math.max(0, (nowMs - last) / 1000);
       last = nowMs;
-      // 切后台回来会有一大跳，压住，不然弹幕瞬间飞过去
-      if (dt > 0.05) {
-        dt = 0.016;
-      }
       if (document.hidden) {
         this._raf = requestAnimationFrame(loop);
         return;

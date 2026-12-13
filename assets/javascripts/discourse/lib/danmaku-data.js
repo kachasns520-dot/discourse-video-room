@@ -153,9 +153,13 @@ export class DanmakuSnapshot {
   }
 
   async ensureWindow(start, end) {
+    const before = this.loaded.size;
     const buckets = this.buckets.filter(
       (b) => b.start < end && b.start + b.count > start
     );
     await Promise.all(buckets.map((b) => this.ensureMinute(b.minute)));
+    // 调用方只在真的补进新分钟时才需要重建虚拟列表；
+    // 快速滚动时绝大多数窗口已经缓存，不能每一帧都 revision++。
+    return this.loaded.size - before;
   }
 }

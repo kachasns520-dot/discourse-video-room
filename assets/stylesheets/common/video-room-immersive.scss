@@ -172,6 +172,7 @@
 .vr-immersive__danmaku {
   position: absolute;
   transform: translateZ(0);
+  contain: layout paint style;
   inset: 0;
   pointer-events: none;
   overflow: hidden;
@@ -181,6 +182,7 @@
     // 只动 transform / opacity 的一层：交给 GPU 合成，不进主线程重排。
     // 这条提示很重要 —— 没有它，某些驱动会把 canvas 当普通图层重绘。
     will-change: transform;
+    contain: strict;
     display: block;
     width: 100%;
     height: 100%;
@@ -499,7 +501,7 @@
   // 这里不能再写 flex-grow：面板是 flex column，任何 grow > 0 的元素
   // 都会被撑到面板的 max-height，结果就是「0 条弹幕也占半屏」。
   .dm-list__body {
-    contain: layout paint;
+    contain: layout paint style;
     overscroll-behavior: contain;
     flex: 0 0 auto;
     min-height: 0;
@@ -508,6 +510,14 @@
 
   // 表头与每一行是两个独立 grid，auto 列会各算各的宽度 → 列对不齐。
   // 用同一套 em 值（跟字号档位一起缩放），发送时间要给足 7.4em（12.7px 字号下 94px）。
+  .dm-list__spacer {
+    contain: layout style paint;
+  }
+
+  .dm-list__slot {
+    contain: layout style paint;
+  }
+
   .dm-list__head,
   .dm-list__row {
     // display 也要在这里再说一次：视频内页那份规则在窄屏会把行还原成块级
