@@ -1,3 +1,4 @@
+
 /*! build-stamp: 20261128174526x */
 // 视频房间（桌面）：版式照 LightSNS 的视频详情页，尺寸取自 1440x900 实测。
 // 左边整屏画面（含弹幕层、左侧竖排工具、右侧竖排互动栏、底部信息块、自绘控制条、弹幕条），
@@ -1147,10 +1148,12 @@ body.vr-page .powered-by-discourse {
 // 弹幕输入条：放在播放器下方、合集胶囊上方（不要压在画面里挡内容）
 // 弹幕条：只留一层底色，不再套描边（外面已经有播放器与卡片两块，第三条线就是多余的）
 .kpv__bar {
+  position: relative;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 2.75em;
+  min-height: 3.25rem;
   margin-top: var(--space-2);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--d-border-radius);
@@ -1164,8 +1167,8 @@ body.vr-page .powered-by-discourse {
 
 .kpv__dot {
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
   border: 2px solid var(--primary-low);
   border-radius: 50%;
 }
@@ -1236,14 +1239,20 @@ body.vr-page .powered-by-discourse {
 }
 
 .kpv__palette {
+  position: absolute;
+  z-index: 210;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
   display: flex;
+  width: min(340px, calc(100vw - 2rem));
   flex-direction: column;
   gap: var(--space-1);
-  margin-top: var(--space-1);
+  margin: 0;
   padding: var(--space-2);
-  border: 1px solid var(--primary-low);
+  border: 0;
   border-radius: var(--d-border-radius);
   background: var(--secondary);
+  box-shadow: var(--shadow-dropdown);
 }
 
 // 色点那颗键点开后是两块：弹幕形态（滚动 / 顶部 / 底部）与颜色
@@ -1316,15 +1325,27 @@ body.vr-page .powered-by-discourse {
 }
 
 // 弹幕设置：透明度 / 速度 / 显示区域（轨道占画面多少）
+.kpv__settings-anchor {
+  position: relative;
+  z-index: 200;
+  height: 0;
+}
+
 .kpv__settings {
+  position: absolute;
+  z-index: 210;
+  top: var(--space-1);
+  inset-inline-end: 0;
   display: flex;
+  width: min(300px, calc(100vw - 2rem));
   flex-direction: column;
   gap: var(--space-1);
-  margin-top: var(--space-1);
+  margin: 0;
   padding: var(--space-2);
-  border: 1px solid var(--primary-low);
+  border: 0;
   border-radius: var(--d-border-radius);
   background: var(--secondary);
+  box-shadow: var(--shadow-dropdown);
 }
 
 .kpv__setting-row {
@@ -1439,12 +1460,12 @@ body.vr-page .powered-by-discourse {
   text-overflow: ellipsis;
 }
 
-@media (width >= 68.75rem) {
+@media (width >= 48rem) {
   .kpv-pills {
     display: flex;
   }
 
-  // 宽屏有胶囊排，合集条不出现
+  // 768 起改用新的合集入口；手机仍用下面的合集条
   .kpv-coll {
     display: none;
   }
@@ -2076,8 +2097,9 @@ body:has(#reply-control.open) .vrp {
 }
 
 // 40px 与 danmaku-data.js 的 ROW_HEIGHT 一致；菜单浮层不能改变行高。
+// 这里不要再写 position: relative：视频内页要靠上面的 absolute 浮在页面外，
+// 沉浸式面板会在自己的作用域里单独改成 static。
 .dm-list {
-  position: relative;
   &__toolbar {
     display: flex;
     gap: 6px;
@@ -2239,6 +2261,262 @@ html
   margin: var(--space-1) 0 var(--space-2);
 }
 
+// PC 视频内页底部：合集入口和缩短的弹幕输入条并排。
+// 移动端完全不渲染这一块，继续走上面的合集条 + 底部抽屉。
+.kpv__controls {
+  display: block;
+}
+
+.kpv__collection-wrap {
+  display: none;
+}
+
+@media (width >= 48rem) and (width < 64rem) {
+  .kpv__controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+
+  .kpv__controls > .kpv__bar {
+    width: 100%;
+    margin-top: 0;
+  }
+
+  .kpv__collection-wrap {
+    display: flex;
+    width: 100%;
+  }
+
+  .kpv__collection-entry {
+    height: 52px;
+    min-height: 0;
+  }
+}
+
+@media (width >= 48rem) {
+  .kpv__controls {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+
+  .kpv__controls > .kpv__bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  .kpv__collection-wrap {
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    width: min(320px, 36%);
+  }
+
+  .kpv__collection-entry {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    gap: var(--space-1);
+    padding: 3px var(--space-2) 3px 3px;
+    border: 0;
+    border-radius: var(--d-border-radius);
+    background: var(--primary-very-low);
+    color: var(--primary);
+    text-align: start;
+    cursor: pointer;
+
+    &:hover,
+    &.is-open {
+      background: var(--primary-low);
+    }
+
+    .d-icon {
+      flex: 0 0 auto;
+      color: var(--primary-medium);
+    }
+  }
+
+  .kpv__collection-cover {
+    display: flex;
+    flex: 0 0 48px;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 30px;
+    overflow: hidden;
+    border-radius: calc(var(--d-border-radius) - 2px);
+    background: var(--primary-low);
+    color: var(--primary-medium);
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    &.is-empty .d-icon {
+      font-size: var(--font-down-1);
+    }
+  }
+
+  .kpv__collection-copy {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .kpv__collection-title {
+    overflow: hidden;
+    color: var(--primary-medium);
+    font-size: var(--font-down-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .kpv__collection-sub {
+    overflow: hidden;
+    color: var(--primary);
+    font-size: var(--font-down-1);
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .kpv__collection-backdrop {
+    position: fixed;
+    z-index: 18;
+    inset: 0;
+  }
+
+  .kpv__collection-pop {
+    position: absolute;
+    z-index: 19;
+    top: calc(100% + 6px);
+    inset-inline-start: 0;
+    width: min(540px, calc(100vw - 4rem));
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--d-border-radius);
+    background: var(--secondary);
+    box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
+  }
+
+  .kpv__collection-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2);
+  }
+
+  .kpv__collection-head-title {
+    color: var(--primary);
+    font-size: var(--font-0);
+    font-weight: 600;
+  }
+
+  .kpv__collection-head-count {
+    color: var(--primary-medium);
+    font-size: var(--font-down-1);
+  }
+
+  .kpv__collection-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-inline-start: auto;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--primary-medium);
+    cursor: pointer;
+  }
+
+  .kpv__collection-list {
+    display: flex;
+    max-height: min(420px, 55vh);
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    padding: var(--space-2);
+  }
+
+  .kpv__collection-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: var(--space-2);
+    padding: 6px;
+    border: 1px solid transparent;
+    border-radius: calc(var(--d-border-radius) - 2px);
+    background: transparent;
+    color: var(--primary);
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--primary-very-low);
+    }
+
+    &.is-active {
+      border-color: var(--tertiary);
+      background: var(--tertiary-low);
+    }
+
+    .kpv__collection-cover {
+      flex-basis: 80px;
+      width: 80px;
+      height: 45px;
+    }
+  }
+
+  .kpv__collection-item-copy {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .kpv__collection-item-name {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--primary);
+    font-size: var(--font-down-1);
+    font-weight: 600;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .kpv__collection-item-sub {
+    overflow: hidden;
+    color: var(--primary-medium);
+    font-size: var(--font-down-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .kpv__collection-playing {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tertiary);
+  }
+}
+
 .kpv__import {
   padding: 4px 10px;
   border: 1px solid var(--primary-low);
@@ -2320,4 +2598,49 @@ html
 .dm-list__body {
   contain: layout paint;
   overscroll-behavior: contain;
+}
+
+// PC 视频页的浮层不要横跨整行：列表和设置都贴着输入条右侧收窄。
+@media (width >= 48rem) {
+  .kpv__list-anchor {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .kpv__list-anchor .dm-list {
+    width: min(560px, 100%);
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
+
+  .kpv__settings {
+    width: min(300px, 100%);
+    margin-inline-start: auto;
+  }
+}
+
+// 768 到 1023：合集与弹幕输入分成两行；1024 起才并排。
+@media (width >= 48rem) and (width < 64rem) {
+  .kpv__controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+
+  .kpv__controls > .kpv__bar {
+    width: 100%;
+    flex: 0 0 auto;
+    margin-top: 0;
+  }
+
+  .kpv__collection-wrap {
+    display: flex;
+    width: 100%;
+  }
+
+  .kpv__collection-entry {
+    height: 52px;
+    min-height: 0;
+  }
 }
