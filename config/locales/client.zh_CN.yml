@@ -12,6 +12,32 @@ zh_CN:
         submit: 开始导入
         done: 导入 %{imported} 条，跳过 %{skipped} 条，这一集现在共 %{total} 条
         failed: 导入失败，看提示。
+        queued: 正在后台处理…
+        processing: 正在导入… 已写入 %{imported} 条
+        too_many: 导入太频繁，请等一分钟。
+        bad_video_index: 集数不对。
+        bad_offset: 偏移不对。
+        bad_page: 页码不对。
+        not_found: 导入状态已过期。
+      sync:
+        title: 持续同步
+        hint: 开启后，服务器会按阶梯间隔自动拉取 B 站新增弹幕。
+        enable: 开启持续同步
+        disable: 关闭持续同步
+        run_now: 立即同步
+        queued: 已排入同步队列。
+        enabled: 已开启
+        off_label: 已关闭
+        not_enabled: 未开启
+        no_new_danmaku: 连续无新增，已自动停止
+        disabled: 已停用：%{reason}
+        next_sync_at: 下次同步
+        last_new_count: 上次新增
+        empty_runs: 连续空跑
+        last_error: 最近错误
+        toggle_failed: 无法修改持续同步。
+        run_failed: 无法排入同步任务。
+        not_found: 没有找到订阅。
       new_danmaku:
         other: 有 %{count} 条新弹幕
       current_position: 定位到当前进度

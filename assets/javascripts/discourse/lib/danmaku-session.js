@@ -45,7 +45,14 @@ export default class DanmakuSession {
     this.onAppend = null;
     this.optimisticSeq = 0;
     this.channel = `/video-room/danmaku/${topicId}/${videoIndex}`;
+    this.syncChannel = `/video-room/danmaku-sync/${topicId}/${videoIndex}`;
     this.messageBus = null;
+    this.onSync = null;
+    this.onSyncMessage = (data) => {
+      if (data?.type === "danmaku_sync" && this.onSync) {
+        this.onSync(data);
+      }
+    };
     this.owner = null;
     this.onMessage = (row) => this.#receive(row);
   }
@@ -77,6 +84,7 @@ export default class DanmakuSession {
     }
     this.messageBus = messageBus;
     this.messageBus?.subscribe(this.channel, this.onMessage);
+    this.messageBus?.subscribe(this.syncChannel, this.onSyncMessage);
   }
 
   /** 换集：换地址、清空、等下一次 load。 */
@@ -86,10 +94,12 @@ export default class DanmakuSession {
     }
     const bus = this.messageBus;
     bus?.unsubscribe(this.channel, this.onMessage);
+    bus?.unsubscribe(this.syncChannel, this.onSyncMessage);
     this.messageBus = null;
     this.generation++;
     this.videoIndex = videoIndex;
     this.channel = `/video-room/danmaku/${this.topicId}/${videoIndex}`;
+    this.syncChannel = `/video-room/danmaku-sync/${this.topicId}/${videoIndex}`;
     this.#reset();
     if (bus) {
       this.subscribe(bus);
@@ -329,6 +339,7 @@ export default class DanmakuSession {
     this.listeners.clear();
     if (this.messageBus) {
       this.messageBus.unsubscribe(this.channel, this.onMessage);
+      this.messageBus.unsubscribe(this.syncChannel, this.onSyncMessage);
       this.messageBus = null;
     }
     this.onChange = null;

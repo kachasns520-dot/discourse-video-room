@@ -154,7 +154,7 @@ module ::VideoRoom
 
     # 卡片里指向 B 站的那条链接；不是 B 站卡片就返回 nil。
     def onebox_bilibili_link(node)
-      return nil unless node["class"].to_s.include?("onebox")
+      return nil if node["class"].to_s.exclude?("onebox")
 
       node.at_css("a[href*='bilibili.com'], a[href*='b23.tv']")
     end

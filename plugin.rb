@@ -38,10 +38,19 @@ after_initialize do
   require_relative "lib/video_room/topic_meta_parser"
   require_relative "lib/video_room/topic_extension"
   require_relative "app/models/video_room/episode"
+  require_relative "app/models/video_room/danmaku_sync_subscription"
+  require_relative "app/models/video_room/danmaku_sync_run"
+  require_relative "lib/video_room/video_bounds"
+  require_relative "lib/video_room/danmaku_import_status"
+  require_relative "lib/video_room/danmaku_importer"
   require_relative "lib/video_room/episode_sync"
   require_relative "lib/video_room/source_line"
   require_relative "lib/video_room/cover_fetcher"
   require_relative "app/jobs/regular/video_room_fetch_cover"
+  require_relative "app/jobs/regular/video_room_import_danmaku"
+  require_relative "app/jobs/regular/video_room_sync_danmaku"
+  require_relative "app/jobs/scheduled/video_room_danmaku_sync_scheduler"
+  require_relative "app/controllers/video_room/danmaku_sync_controller"
 
   # 举报进官方审核队列，员工在 /review 里用熟悉的那套界面处理。
   register_reviewable_type ReviewableVideoRoomDanmaku
@@ -113,6 +122,8 @@ after_initialize do
   # 用 delete_all 而不是逐条 trash!：帖子都不存在了，软删没有意义。
   on(:topic_destroyed) do |topic|
     VideoRoom::Danmaku.where(topic_id: topic.id).delete_all
+    VideoRoom::DanmakuSyncSubscription.where(topic_id: topic.id).delete_all
+    VideoRoom::DanmakuSyncRun.where(subscription_id: nil).delete_all
   rescue StandardError => e
     # 清理失败不能把删帖本身搞挂：反正是附属数据，记一笔就过。
     Rails.logger.warn(
@@ -149,5 +160,6 @@ after_initialize do
 
     ::VideoRoom::TopicMetaParser.sync!(topic, doc.to_html)
     ::VideoRoom::EpisodeSync.sync!(topic, doc.to_html)
+    ::VideoRoom::DanmakuSyncSubscription.reconcile_topic!(topic)
   end
 end

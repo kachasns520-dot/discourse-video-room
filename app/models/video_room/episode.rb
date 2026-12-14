@@ -31,7 +31,7 @@ module ::VideoRoom
     COVER_KINDS = %w[bilibili youtube].freeze
 
     def cover_missing?
-      return false unless COVER_KINDS.include?(kind)
+      return false if COVER_KINDS.exclude?(kind)
       return false if video_id.blank?
 
       cover_url.blank? || !cover_file_present?

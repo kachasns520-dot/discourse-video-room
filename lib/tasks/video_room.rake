@@ -57,7 +57,7 @@ namespace :video_room do
 
   desc "抓回还缺的 B 站封面（每次最多 80 条）"
   task fetch_covers: :environment do
-    root = Rails.root.join("public").to_s
+    root = Rails.public_path.to_s
     present = ->(url) {
       next false if url.blank?
       next true if url.start_with?("http")

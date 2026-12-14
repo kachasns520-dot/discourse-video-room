@@ -4,9 +4,9 @@ import { cached, tracked } from "@glimmer/tracking";
 import { concat } from "@ember/helper";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
-import { scheduleOnce } from "@ember/runloop";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
+import { scheduleOnce } from "@ember/runloop";
 import { service } from "@ember/service";
 import { modifier } from "ember-modifier";
 import { ajax } from "discourse/lib/ajax";
@@ -1516,6 +1516,7 @@ export default class VideoRoomImmersive extends Component {
       this.layer?.setQueue(rows);
     };
     this.session.onAppend = (row) => this.layer?.shoot?.(row);
+    this.session.onSync = () => this.#loadDanmakuInBackground();
     this.session.subscribe(this.messageBus);
   }
 

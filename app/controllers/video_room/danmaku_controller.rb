@@ -124,7 +124,15 @@ module ::VideoRoom
     end
 
     def clip_scope
-      Danmaku.for_clip(@topic.id, video_index).where("id <= ?", snapshot_id)
+      scope = Danmaku.for_clip(@topic.id, video_index)
+      # 导入来源由订阅保存，不拿目标视频的 video_id 当来源。
+      # 没有订阅时保留所有历史导入行；有订阅时只读当前这只 BV 的行，
+      # 避免同一目标换 BV 后把两份来源混在一起。
+      source_bvid = VideoRoom::DanmakuSyncSubscription.source_bvid_for(@topic.id, video_index)
+      if source_bvid.present?
+        scope = scope.where("source_kind IS NULL OR source_video_id = ?", source_bvid)
+      end
+      scope.where("id <= ?", snapshot_id)
     end
 
     def nonnegative_integer(name)

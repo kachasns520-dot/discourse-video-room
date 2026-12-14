@@ -11,6 +11,20 @@ en:
     video_room_danmaku_flag_min_trust_level: "Minimum trust level required to report a danmaku. Staff are exempt."
     video_room_allowed_video_hosts: "Hosts allowed to serve video files from outside this site (exact match on the host name, without protocol, port or path; list each subdomain separately). Leave empty to block all external file videos; files hosted on this site are not affected. Only the entry URL is checked, not the segments inside an HLS playlist."
   video_room:
+    import:
+      queued: "Queued. Processing in the background..."
+      failed: "Import failed."
+      missing_bv: "Enter a Bilibili BV first."
+      bad_bv: "Invalid BV."
+      bad_video_index: "Invalid episode."
+      bad_offset: "Invalid offset."
+      bad_page: "Invalid page."
+      empty: "No danmaku found, blocked, or video missing."
+      failed: "Import failed."
+      too_many: "Too many imports. Wait a minute."
+      not_found: "Import status expired."
+    sync:
+      not_found: "Subscription not found."
     errors:
       not_allowed: "You cannot send danmaku in this category."
       rate_limited: "You are sending too fast, please wait."
