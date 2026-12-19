@@ -100,4 +100,10 @@ RSpec.describe VideoRoom::DanmakuSyncSubscription do
     end
   end
 
+  it "exposes an enabled scope used by the scheduler" do
+    subscription = create_subscription
+
+    expect(described_class.enabled).to include(subscription)
+  end
+
 end

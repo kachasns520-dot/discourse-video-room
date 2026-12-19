@@ -19,6 +19,7 @@ module ::VideoRoom
     validates :video_index, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validates :offset_ms, numericality: { only_integer: true }
 
+    scope :enabled, -> { where(enabled: true) }
     scope :due, ->(now = Time.zone.now) { enabled.where("next_sync_at IS NULL OR next_sync_at <= ?", now) }
 
     # 目标集可以来自任何平台；订阅只记录弹幕源。重烘焙后只要目标集还在，
