@@ -56,7 +56,7 @@ module ::VideoRoom
         end
       return nil if pic_url.blank?
 
-      local = upload(pic_url)
+      local = upload(pic_url, post: topic_first_post)
       return nil if local.blank?
 
       @meta.update!(cover_url: local)
@@ -134,6 +134,8 @@ module ::VideoRoom
 
     # 下载并存进 uploads。文件名固定，同一帖重复跑不会产生第二份。
     def upload(pic_url, key: nil, post: nil)
+      post ||= topic_first_post if @meta
+
       body = http_get_binary(pic_url)
       return nil if body.blank?
 
@@ -184,6 +186,11 @@ module ::VideoRoom
         "[video-room] cover upload failed for #{key || @meta&.topic_id}: #{e.message}",
       )
       nil
+    end
+
+    def topic_first_post
+      return nil if @meta&.topic_id.blank?
+      ::Post.find_by(topic_id: @meta.topic_id, post_number: 1)
     end
 
     # 去重返回的记录可能没有文件：把刚下载的字节写回去。

@@ -45,6 +45,22 @@ RSpec.describe VideoRoom::CoverFetcher do
       expect { described_class.fetch!(meta) }.not_to raise_error
       expect(described_class.fetch!(meta)).to be_nil
     end
+
+    it "把抓到的帖子封面挂到首楼，避免被清理" do
+      meta = build_meta(kind: "bilibili", source_url: "https://www.bilibili.com/video/BV1xx411c7mD")
+      post = topic.first_post || Fabricate(:post, topic:)
+      fetcher = described_class.new(meta)
+      allow(fetcher).to receive(:bilibili_pic).and_return("https://i0.hdslb.com/bfs/a.jpg")
+
+      allow(fetcher).to receive(:upload).and_return("/uploads/default/original/2X/aa/a.jpg")
+
+      expect(fetcher.fetch!).to eq("/uploads/default/original/2X/aa/a.jpg")
+      expect(fetcher).to have_received(:upload).with(
+        "https://i0.hdslb.com/bfs/a.jpg",
+        post: post,
+      )
+    end
+
   end
 
   describe "bvid 解析" do
@@ -69,14 +85,21 @@ RSpec.describe VideoRoom::CoverFetcher do
       allow(described_class).to receive(:new).and_return(fetcher)
       allow(fetcher).to receive(:bilibili_pic).and_return("https://i0.hdslb.com/bfs/a.jpg")
       allow(fetcher).to receive(:upload).and_return("/uploads/default/original/2X/aa/a.jpg")
+      post = topic.first_post || Fabricate(:post, topic:)
 
       result =
         described_class.fetch_for_video!(
           kind: "bilibili",
           video_id: "https://player.bilibili.com/player.html?bvid=BV13jC3z5EL9&page=1",
+          post: post,
         )
 
       expect(result).to eq("/uploads/default/original/2X/aa/a.jpg")
+      expect(fetcher).to have_received(:upload).with(
+        "https://i0.hdslb.com/bfs/a.jpg",
+        key: "BV13jC3z5EL9",
+        post: post,
+      )
       expect(fetcher).to have_received(:bilibili_pic).with(
         "https://player.bilibili.com/player.html?bvid=BV13jC3z5EL9&page=1",
       )

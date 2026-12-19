@@ -67,7 +67,7 @@ namespace :video_room do
     # 「地址在、文件没了」也算缺：没人引用的上传会被清理任务删掉，
     # 只剩一条指向空文件的地址。只查 cover_url 为空的话这批永远补不回来。
     missing = []
-    VideoRoom::Episode.where(kind: "bilibili").find_each do |episode|
+    VideoRoom::Episode.where(kind: VideoRoom::Episode::COVER_KINDS).find_each do |episode|
       missing << episode unless present.call(episode.cover_url)
       break if missing.size >= 80
     end
@@ -77,9 +77,11 @@ namespace :video_room do
     missing.each do |episode|
       episode.update_columns(cover_url: nil) unless present.call(episode.cover_url)
 
+      post = ::Post.find_by(topic_id: episode.topic_id, post_number: 1)
       cover = VideoRoom::CoverFetcher.fetch_for_video!(
         kind: episode.kind,
         video_id: episode.video_id,
+        post: post,
       )
       next if cover.blank?
 
@@ -113,7 +115,7 @@ namespace :video_room do
     end
     puts "修好帖子封面 #{fixed} 张"
 
-    left = VideoRoom::Episode.where(kind: "bilibili").to_a.count { |ep| !present.call(ep.cover_url) }
+    left = VideoRoom::Episode.where(kind: VideoRoom::Episode::COVER_KINDS).to_a.count { |ep| !present.call(ep.cover_url) }
     puts "仍缺 #{left} 条"
   end
 end
