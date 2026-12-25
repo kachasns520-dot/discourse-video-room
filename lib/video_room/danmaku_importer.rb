@@ -30,7 +30,9 @@ module ::VideoRoom
       rows.each_slice(BATCH_SIZE) do |batch|
         ::VideoRoom::Danmaku.transaction do
           adopt_legacy_rows(batch)
-          result = ::VideoRoom::Danmaku.insert_all(batch, unique_by: UNIQUE_INDEX, returning: %w[id])
+          # 用 upsert：同一批弹幕再导一次时更新样式/颜色/时间，而不是整条跳过。
+          # 这样改过解析规则后，重导就能把历史行修正回来。
+          result = ::VideoRoom::Danmaku.upsert_all(batch, unique_by: UNIQUE_INDEX, returning: %w[id])
           inserted += result.length
         end
       end
