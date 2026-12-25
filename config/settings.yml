@@ -63,3 +63,8 @@ plugins:
     min: 2
     max: 40
     client: true
+
+  video_room_bilibili_sessdata:
+    default: ""
+    client: false
+    secret: true
