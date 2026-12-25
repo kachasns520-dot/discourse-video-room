@@ -49,13 +49,26 @@ module ::VideoRoom
       {
         topic_id: @topic.id, video_index: @video_index, user_id: @user.id,
         body: body, at_ms: at_ms,
-        style: ::VideoRoom::Danmaku.normalize_style(entry[:style]),
-        color: ::VideoRoom::Danmaku.normalize_color(entry[:color], allow_color: true),
+        # 导入的是 B 站已有弹幕：样式是 0/1/2 的整数、颜色是任意 #rrggbb。
+        # 这里不能再走站内发弹幕那套「按名字查表 / 调色板白名单」，
+        # 否则顶部固定会被当成滚动、彩色会被压成白色。
+        style: import_style(entry[:style]),
+        color: import_color(entry[:color]),
         pending_review: false, source_kind: "bilibili", source_video_id: @bvid,
         source_page: @page, source_uid: uid, source_user_hash: entry[:user_hash].presence,
         source_fingerprint: Digest::SHA256.hexdigest([at_ms, body].join('|')),
         created_at: Time.zone.now, updated_at: Time.zone.now,
       }
+    end
+
+    def import_style(value)
+      index = value.to_i
+      index.between?(0, ::VideoRoom::Danmaku::STYLE_NAMES.length - 1) ? index : 0
+    end
+
+    def import_color(value)
+      color = value.to_s.strip.downcase
+      color.match?(/\A#[0-9a-f]{6}\z/) ? color : ::VideoRoom::Danmaku::FREE_COLOR
     end
 
     def adopt_legacy_rows(batch)
