@@ -9,7 +9,6 @@ zh_CN:
     video_room_danmaku_colored_groups: 允许发送彩色弹幕的群组。留空表示只能发白色。
     video_room_danmaku_rate_limit: 每位用户每分钟最多发送的弹幕条数。
     video_room_danmaku_flag_min_trust_level: 举报弹幕所需的最低信任等级。员工不受限。
-    video_room_bilibili_sessdata: B 站登录 SESSDATA，填了以后分段弹幕接口才会返回完整的实时弹幕。
     video_room_allowed_video_hosts: 允许存放外站视频文件的域名（精确匹配主机名，不含协议、端口或路径；子域名需单独列出）。留空禁止外站
       file 视频；本站文件不受限。仅校验入口 URL，不限制 HLS 列表内部的分片。
   video_room:

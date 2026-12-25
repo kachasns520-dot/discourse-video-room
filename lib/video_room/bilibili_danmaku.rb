@@ -199,10 +199,6 @@ module ::VideoRoom
       request = Net::HTTP::Get.new(uri)
       request["User-Agent"] = UA
       request["Accept-Encoding"] = "gzip, deflate"
-      cookie = SiteSetting.video_room_bilibili_sessdata.to_s.strip
-      if cookie.present?
-        request["Cookie"] = cookie.start_with?("SESSDATA=") ? cookie : "SESSDATA=#{cookie}"
-      end
       response = http.request(request)
       unless response.is_a?(Net::HTTPSuccess)
         raise FetchError.new("bilibili HTTP #{response.code}", http_status: response.code.to_i)
