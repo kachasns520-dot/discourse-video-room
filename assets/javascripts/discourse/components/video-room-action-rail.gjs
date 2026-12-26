@@ -33,6 +33,7 @@ export default <template>
 
     <button
       class="vr-immersive__action {{if @liked 'is-on'}}"
+      disabled={{not @canLike}}
       title={{i18n "video_room.like"}}
       type="button"
       {{on "click" @onLike}}

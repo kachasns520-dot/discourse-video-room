@@ -50,6 +50,18 @@ function mediaSrc(value) {
  * 字段名对齐 videoSources 的输出（kind / videoId / title / cover / src / embed），
  * 这样合集抽屉与换集只认一套结构，不用判断数据是从正文解析来的还是接口给的。
  */
+// 推荐流只放真的有视频的帖：分类说明帖（meta.kind 为 null 且没有分集）
+// 和坏帖（首楼已删、既无 meta 也无分集）不该被当成视频展示。
+export function isVideoTopic(topic) {
+  if (!topic) {
+    return false;
+  }
+  const episodes = Array.isArray(topic.video_room_episodes)
+    ? topic.video_room_episodes
+    : [];
+  return Boolean(topic.video_room_meta?.kind || episodes.length > 0);
+}
+
 function safeCover(value, allowedHosts) {
   const url = coverUrl(value);
   if (!url) {
@@ -122,58 +134,60 @@ export default function mapTopics(
 ) {
   const users = new Map((payload?.users || []).map((user) => [user.id, user]));
 
-  return (payload?.topic_list?.topics || []).map((topic) => {
-    const poster = topic.posters?.[0];
-    const user = poster ? users.get(poster.user_id) : null;
-    const episodes = mapEpisodes(topic.video_room_episodes, allowedHosts);
-    const meta = topic.video_room_meta;
-    const cover =
-      meta?.kind === "file"
-        ? safeCover(meta.cover_url, allowedHosts)
-        : coverUrl(meta?.cover_url || topic.image_url);
-    const base = {
-      id: topic.id,
-      slug: topic.slug,
-      title: topic.title,
-      // 封面优先读插件抓的（video_room_meta.cover_url），
-      // 核心的 image_url 只作回退：视频帖的封面不是首楼图片，
-      // 是 B 站接口 / YouTube 固定地址那张。
-      cover,
-      views: topic.views || 0,
-      // 服务端按集整理好的那份（带标题与封面）。列表里就带上，
-      // 沉浸式切屏时合集入口能立刻显示「1/4」，不用等 /t/<id>.json。
-      episodes,
-    };
+  return (payload?.topic_list?.topics || [])
+    .filter(isVideoTopic)
+    .map((topic) => {
+      const poster = topic.posters?.[0];
+      const user = poster ? users.get(poster.user_id) : null;
+      const episodes = mapEpisodes(topic.video_room_episodes, allowedHosts);
+      const meta = topic.video_room_meta;
+      const cover =
+        meta?.kind === "file"
+          ? safeCover(meta.cover_url, allowedHosts)
+          : coverUrl(meta?.cover_url || topic.image_url);
+      const base = {
+        id: topic.id,
+        slug: topic.slug,
+        title: topic.title,
+        // 封面优先读插件抓的（video_room_meta.cover_url），
+        // 核心的 image_url 只作回退：视频帖的封面不是首楼图片，
+        // 是 B 站接口 / YouTube 固定地址那张。
+        cover,
+        views: topic.views || 0,
+        // 服务端按集整理好的那份（带标题与封面）。列表里就带上，
+        // 沉浸式切屏时合集入口能立刻显示「1/4」，不用等 /t/<id>.json。
+        episodes,
+      };
 
-    if (!withExcerpt) {
+      if (!withExcerpt) {
+        return {
+          ...base,
+          username: user?.username || null,
+          // 时长优先读本插件自己的字段（video_room_meta.duration_seconds），
+          // 老字段只作为过渡期的回退。
+          duration:
+            topic.video_room_meta?.duration_seconds ??
+            topic.kpann_duration ??
+            null,
+        };
+      }
+
       return {
         ...base,
-        username: user?.username || null,
-        // 时长优先读本插件自己的字段（video_room_meta.duration_seconds），
-        // 老字段只作为过渡期的回退。
-        duration:
-          topic.video_room_meta?.duration_seconds ??
-          topic.kpann_duration ??
-          null,
+        // 「更多视频」的说明要跟视频内页主帖一致：服务端给的是首楼完整的 cooked
+        // （不截断、不压平换行）。老接口没有这个字段时才退回摘要。
+        body: topic.video_room_body || null,
+        excerpt: topic.video_room_excerpt || topic.excerpt || "",
+        likes: topic.like_count || 0,
+        replies: Math.max(0, (topic.posts_count || 1) - 1),
+        createdAt: topic.created_at || null,
+        author: user
+          ? {
+              username: user.username,
+              id: user.id,
+              avatar_template: user.avatar_template,
+            }
+          : null,
       };
-    }
-
-    return {
-      ...base,
-      // 「更多视频」的说明要跟视频内页主帖一致：服务端给的是首楼完整的 cooked
-      // （不截断、不压平换行）。老接口没有这个字段时才退回摘要。
-      body: topic.video_room_body || null,
-      excerpt: topic.video_room_excerpt || topic.excerpt || "",
-      likes: topic.like_count || 0,
-      replies: Math.max(0, (topic.posts_count || 1) - 1),
-      createdAt: topic.created_at || null,
-      author: user
-        ? {
-            username: user.username,
-            id: user.id,
-            avatar_template: user.avatar_template,
-          }
-        : null,
-    };
-  });
+    });
 }

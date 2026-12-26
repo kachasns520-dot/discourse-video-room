@@ -22,7 +22,9 @@ export async function toggleLike(post, liked) {
         type: "DELETE",
         data: { post_action_type_id: LIKE_ACTION },
       });
-      return { liked: false, count: Math.max(0, (post.like_count || 0) - 1) };
+      const count = Math.max(0, (post.like_count || 0) - 1);
+      post.like_count = count;
+      return { liked: false, count };
     }
 
     const result = await ajax("/post_actions.json", {
@@ -36,7 +38,9 @@ export async function toggleLike(post, liked) {
     const summary = (result?.actions_summary || []).find(
       (row) => row.id === LIKE_ACTION
     );
-    return { liked: true, count: summary?.count ?? (post.like_count || 0) + 1 };
+    const count = summary?.count ?? (post.like_count || 0) + 1;
+    post.like_count = count;
+    return { liked: true, count };
   } catch (error) {
     popupAjaxError(error);
     return null;
@@ -54,13 +58,17 @@ export async function toggleBookmark(post, bookmarked) {
       if (post.bookmark_id) {
         await ajax(`/bookmarks/${post.bookmark_id}.json`, { type: "DELETE" });
       }
+      post.bookmark_id = null;
+      post.bookmarked = false;
       return { bookmarked: false };
     }
 
-    await ajax("/bookmarks.json", {
+    const result = await ajax("/bookmarks.json", {
       type: "POST",
       data: { bookmarkable_id: post.id, bookmarkable_type: "Post" },
     });
+    post.bookmark_id = result?.id ?? null;
+    post.bookmarked = true;
     return { bookmarked: true };
   } catch (error) {
     popupAjaxError(error);

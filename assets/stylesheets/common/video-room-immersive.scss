@@ -1856,3 +1856,8 @@ body:has(#reply-control.open) .vr-immersive {
   font-size: var(--font-0);
   cursor: pointer;
 }
+
+.vr-immersive__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

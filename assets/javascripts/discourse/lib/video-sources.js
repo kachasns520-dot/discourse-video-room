@@ -126,7 +126,21 @@ export default function videoSources(cooked, allowedHosts = "") {
   while (node) {
     const el = node;
 
-    if (el.classList?.contains("video-placeholder-container")) {
+    if (el.classList?.contains("kpv-source-line")) {
+      // 服务端把「只有一行视频地址」的段落标了 kpv-source-line：
+      // 相对地址（/kpv-test.mp4）不会被核心变成 <a>，只能从这里读文本。
+      const href = textOf(el);
+      if (href) {
+        if (mediaUrl(href)) {
+          addFile(href, null, null);
+        } else {
+          const info = bilibiliFromLink(href);
+          if (info && !found.some((item) => item.embed === info.embed)) {
+            found.push(info);
+          }
+        }
+      }
+    } else if (el.classList?.contains("video-placeholder-container")) {
       addFile(el.dataset.videoSrc, null, el.dataset.videoThumbnail);
     } else if (el.tagName === "VIDEO") {
       // <video> 可能把地址写在 <source src> 里（核心上传后会这么渲染），

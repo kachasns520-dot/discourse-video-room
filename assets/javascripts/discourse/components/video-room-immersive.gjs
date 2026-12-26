@@ -406,6 +406,14 @@ export default class VideoRoomImmersive extends Component {
     return this.detail?.details?.created_by || this.slide?.author || null;
   }
 
+  get canLike() {
+    const post = this.firstPost;
+    if (!this.currentUser || !post || !post.user_id) {
+      return true;
+    }
+    return post.user_id !== this.currentUser.id;
+  }
+
   get likeCountView() {
     if (this.likeCount) {
       return this.likeCount;
@@ -1086,6 +1094,9 @@ export default class VideoRoomImmersive extends Component {
     }
     if (!this.currentUser) {
       return this.router.transitionTo("login");
+    }
+    if (!this.canLike) {
+      return;
     }
 
     const result = await toggleLike(this.firstPost, this.liked);
@@ -2016,6 +2027,7 @@ export default class VideoRoomImmersive extends Component {
               <VideoRoomActionRail
                 @author={{this.author}}
                 @bookmarked={{this.bookmarked}}
+                @canLike={{this.canLike}}
                 @commentCount={{this.commentCount}}
                 @creator={{this.creator}}
                 @danmakuAvailable={{this.danmakuAvailable}}

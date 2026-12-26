@@ -4,6 +4,7 @@ import { concat, fn } from "@ember/helper";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
+import didUpdate from "@ember/render-modifiers/modifiers/did-update";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
 import { trustHTML } from "@ember/template";
@@ -26,9 +27,10 @@ import {
   toggleFollow,
   toggleLike,
 } from "../lib/post-actions.js";
-import mapTopics from "../lib/topic-list.js";
+import mapTopics, { isVideoTopic } from "../lib/topic-list.js";
 import { createPlayer } from "../lib/video-player.js";
 import VideoRoomComments from "./video-room-comments.gjs";
+import VideoRoomDanmakuList from "./video-room-danmaku-list.gjs";
 
 const LIKE_ACTION = 2;
 const TICK_MS = 100;
@@ -62,6 +64,7 @@ export default class VideoRoomShell extends Component {
   @tracked loadingMore = false;
   @tracked extraTopics = [];
   @tracked expanded = false;
+  @tracked canExpand = false;
   @tracked showPalette = false;
   @tracked showSettings = false;
   @tracked showList = false;
@@ -98,12 +101,14 @@ export default class VideoRoomShell extends Component {
   layer = null;
   layerElement = null;
   intervalId = null;
+  currentTopicId = null;
   lastMs = -1;
   listeners = [];
 
   constructor(owner, args) {
     super(owner, args);
     this.videoIndex = args.model?.initialVideo || 0;
+    this.currentTopicId = args.model?.topicId || null;
     const prefs = loadDanmakuPrefs();
     this.opacity = prefs.opacity;
     this.speed = prefs.speed;
@@ -131,6 +136,22 @@ export default class VideoRoomShell extends Component {
       keyword: this.keyword,
       blockedUsers: this.blockedUsers,
     };
+  }
+
+  get danmakuAvailable() {
+    return this.currentVideo?.kind !== "bilibili";
+  }
+
+  get canLike() {
+    const post = this.firstPost;
+    if (!this.currentUser || !post || !post.user_id) {
+      return true;
+    }
+    return post.user_id !== this.currentUser.id;
+  }
+
+  get listBaseUrl() {
+    return "/video-room/danmaku/" + this.topicId + "/" + (this.videoIndex || 0);
   }
 
   get topics() {
@@ -191,6 +212,15 @@ export default class VideoRoomShell extends Component {
 
   get currentVideo() {
     return this.videos[this.videoIndex] || null;
+  }
+
+  get playerSlots() {
+    const video = this.currentVideo;
+    return [
+      {
+        key: `${this.topicId}:${this.videoIndex}:${video?.kind || ""}:${video?.videoId || video?.src || video?.embed || ""}`,
+      },
+    ];
   }
 
   get danmakuCount() {
@@ -388,13 +418,14 @@ export default class VideoRoomShell extends Component {
     try {
       const category = this.siteSettings.video_room_category;
       const data = await ajax("/topics/created-by/" + username + ".json", {
-        // 只要视频分类里的：category_id 这个过滤是核心 created-by 接口支持的
-        data: category ? { category_id: category } : {},
+        // 核心 created-by 接口的 TopicQuery 参数是 category（category_id 会被忽略）
+        data: category ? { category } : {},
       });
       this.authorTopics = (data?.topic_list?.topics || []).filter(
         (topic) =>
           topic.id !== this.topicId &&
-          (!category || Number(topic.category_id) === Number(category))
+          (!category || Number(topic.category_id) === Number(category)) &&
+          isVideoTopic(topic)
       );
     } catch {
       this.authorTopics = [];
@@ -427,8 +458,12 @@ export default class VideoRoomShell extends Component {
     }
     this.layer?.clear();
     this.lastMs = -1;
+    this.currentMs = 0;
+    this.durationMs = 0;
+    this.selectedDanmaku = null;
     this.videoIndex = index;
     this.danmakuRows = [];
+    this.#applyDanmakuPrefs();
     this.syncUrl();
     await this.loadDanmaku();
   }
@@ -634,6 +669,75 @@ export default class VideoRoomShell extends Component {
   }
 
   @action
+  registerYoutubeHost(element) {
+    this.detachVideo();
+    this.player = createPlayer(this.currentVideo, {
+      youtubeHost: element,
+      onPlayBlocked: () => {
+        this.paused = false;
+      },
+    });
+    this.paused = false;
+    this.muted = false;
+    this.startTicking();
+  }
+
+  @action
+  registerFrame(element) {
+    this.detachVideo();
+    this.player = createPlayer(this.currentVideo, { iframe: element });
+    this.paused = false;
+    this.startTicking();
+  }
+
+  @action
+  handleTopicChange() {
+    if (this.currentTopicId === this.topicId) {
+      return;
+    }
+    this.currentTopicId = this.topicId;
+    if (!this.topicId) {
+      return;
+    }
+    this.resetTopicState();
+    this.loadDanmaku();
+    this.loadAuthorTopics();
+    requestAnimationFrame(() => {
+      const el = document.querySelector(".vrp__desc");
+      if (el) {
+        this.measureDesc(el);
+      }
+    });
+  }
+
+  resetTopicState() {
+    this.session?.destroy();
+    this.session = null;
+    this.layer?.clear();
+    this.videoIndex = this.args.model?.initialVideo || 0;
+    this.danmakuRows = [];
+    this.extraTopics = [];
+    this.moreUrl = null;
+    this.authorTopics = [];
+    this.lastMs = -1;
+    this.currentMs = 0;
+    this.durationMs = 0;
+    this.expanded = false;
+    this.canExpand = false;
+    this.selectedDanmaku = null;
+    this.danmakuSubmenu = null;
+    this.showList = false;
+    this.showSettings = false;
+    this.showPalette = false;
+    this.tab = "recommend";
+    this.paused = false;
+    this.muted = false;
+    this.canSend = false;
+    this.readPostState();
+    this.#applyDanmakuPrefs();
+  }
+
+  @action
   registerLayer(element) {
     this.layerElement = element;
     this.layer?.destroy();
@@ -722,6 +826,7 @@ export default class VideoRoomShell extends Component {
     }
     const ms = Math.round(player.currentTime * 1000);
     this.session?.ensureRange(ms, ms + 60000).catch(() => {});
+    this.currentMs = ms;
     if (ms === this.lastMs) {
       return;
     }
@@ -827,6 +932,36 @@ export default class VideoRoomShell extends Component {
   }
 
   @action
+  measureDesc(element) {
+    if (this.expanded) {
+      return;
+    }
+    this.canExpand = element.scrollHeight > element.clientHeight + 2;
+  }
+
+  @action
+  hideBrokenCover(event) {
+    event.target?.classList?.add("is-broken");
+  }
+
+  @action
+  listCurrentMs() {
+    return Math.round(this.currentMs || 0);
+  }
+
+  @action
+  seekTo(ms) {
+    const seconds = Math.max(0, (Number(ms) || 0) / 1000);
+    try {
+      this.player?.seek(seconds);
+      this.currentMs = Math.round(seconds * 1000);
+      this.lastMs = -1;
+    } catch {
+      // 元数据还没到时赋值会抛，忽略
+    }
+  }
+
+  @action
   setTab(name) {
     this.tab = name;
   }
@@ -875,7 +1010,7 @@ export default class VideoRoomShell extends Component {
   toggleDanmaku(event) {
     event?.stopPropagation();
     this.danmakuOn = !this.danmakuOn;
-    this.layer?.setOptions({ visible: this.danmakuOn });
+    this.#applyDanmakuPrefs();
   }
 
   swatchStyle(value) {
@@ -967,7 +1102,7 @@ export default class VideoRoomShell extends Component {
   #applyDanmakuPrefs() {
     this.layer?.setOptions({
       area: this.area,
-      visible: this.danmakuOn,
+      visible: this.danmakuOn && this.danmakuAvailable,
       opacity: this.opacity / 100,
       speed: this.speed / 100,
       fontScale: fontScaleOf(this.font),
@@ -1021,6 +1156,7 @@ export default class VideoRoomShell extends Component {
     <div
       class="vrp"
       {{didInsert this.mountStage}}
+      {{didUpdate this.handleTopicChange this.topicId}}
       {{willDestroy this.teardown}}
     >
       <section class="vrp__left">
@@ -1039,32 +1175,43 @@ export default class VideoRoomShell extends Component {
           {{/if}}
 
           <div class="vrp__screen" style={{this.screenStyle}}>
-            {{#if this.currentVideo}}
-              {{#if this.currentVideo.src}}
-                {{! 站内视频用浏览器原生控制条（底部播放键、进度、音量、全屏都在），
-                  所以不在画面上再挂一层点击：挂了两边都会切一次，等于点不动。 }}
-                <video
-                  class="vrp__player"
-                  controls
-                  key={{concat "ep-" this.topicId "-" this.videoIndex}}
-                  playsinline
-                  preload="metadata"
-                  src={{this.currentVideo.src}}
-                  {{didInsert this.registerVideo}}
-                ></video>
-              {{else}}
-                {{! sandbox 里不写 allow-top-navigation：B 站播放器的封面层会调 top 跳转，
-                  授了它就会把整页带去 B 站。交叉源 + allow-same-origin 不会让它读到本站。 }}
-                <iframe
-                  allow="autoplay; fullscreen *; picture-in-picture"
-                  class="vrp__frame"
-                  frameborder="0"
-                  sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"
-                  src={{this.currentVideo.embed}}
-                  title={{i18n "video_room.video_frame_title"}}
-                ></iframe>
+            {{#each this.playerSlots key="key"}}
+              {{#if this.currentVideo}}
+                {{#if this.currentVideo.src}}
+                  {{! 站内视频用浏览器原生控制条（底部播放键、进度、音量、全屏都在），
+                    所以不在画面上再挂一层点击：挂了两边都会切一次，等于点不动。 }}
+                  <video
+                    class="vrp__player"
+                    controls
+                    playsinline
+                    preload="metadata"
+                    src={{this.currentVideo.src}}
+                    {{didInsert this.registerVideo}}
+                  ></video>
+                {{else if (eq this.currentVideo.kind "youtube")}}
+                  {{! 官方 IFrame API 会把挂载点原地换成 iframe：整个槽位由 keyed each 管，
+                      切话题 / 换集时整块销毁重建，旧的 iframe 才不会留在画面上。 }}
+                  <div class="vrp__yt-wrap">
+                    <div
+                      class="vrp__frame vrp__frame--yt"
+                      {{didInsert this.registerYoutubeHost}}
+                    ></div>
+                  </div>
+                {{else}}
+                  {{! sandbox 里不写 allow-top-navigation：B 站播放器的封面层会调 top 跳转，
+                    授了它就会把整页带去 B 站。交叉源 + allow-same-origin 不会让它读到本站。 }}
+                  <iframe
+                    allow="autoplay; fullscreen *; picture-in-picture"
+                    class="vrp__frame"
+                    frameborder="0"
+                    sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"
+                    src={{this.currentVideo.embed}}
+                    title={{i18n "video_room.video_frame_title"}}
+                    {{didInsert this.registerFrame}}
+                  ></iframe>
+                {{/if}}
               {{/if}}
-            {{/if}}
+            {{/each}}
 
             <div class="vrp__danmaku" {{didInsert this.registerLayer}}></div>
 
@@ -1085,18 +1232,25 @@ export default class VideoRoomShell extends Component {
                 </div>
               {{/if}}
 
-              <button
-                class="vrp__action {{if this.liked 'is-on'}}"
-                type="button"
-                {{on "click" this.toggleLike}}
-              >
-                <span class="vrp__action-icon">{{dIcon "heart"}}</span>
-                <span class="vrp__action-num">{{if
-                    this.likeCount
-                    this.likeCount
-                    (i18n "video_room.like")
-                  }}</span>
-              </button>
+              {{#if this.canLike}}
+                <button
+                  class="vrp__action {{if this.liked 'is-on'}}"
+                  type="button"
+                  {{on "click" this.toggleLike}}
+                >
+                  <span class="vrp__action-icon">{{dIcon "heart"}}</span>
+                  <span class="vrp__action-num">{{if
+                      this.likeCount
+                      this.likeCount
+                      (i18n "video_room.like")
+                    }}</span>
+                </button>
+              {{else if this.likeCount}}
+                <span class="vrp__action vrp__action--static">
+                  <span class="vrp__action-icon">{{dIcon "heart"}}</span>
+                  <span class="vrp__action-num">{{this.likeCount}}</span>
+                </span>
+              {{/if}}
 
               <button
                 class="vrp__action"
@@ -1142,20 +1296,24 @@ export default class VideoRoomShell extends Component {
                 {{#if this.hasBody}}
                   <div
                     class="vrp__desc {{if this.expanded 'is-expanded'}}"
+                    {{didInsert this.measureDesc}}
+                    {{didUpdate this.measureDesc this.topicId this.body}}
                   >{{this.body}}</div>
-                {{/if}}
 
-                <button
-                  class="vrp__expand"
-                  type="button"
-                  {{on "click" this.toggleExpand}}
-                >
-                  {{if
-                    this.expanded
-                    (i18n "video_room.collapse")
-                    (i18n "video_room.expand")
-                  }}
-                </button>
+                  {{#if this.canExpand}}
+                    <button
+                      class="vrp__expand"
+                      type="button"
+                      {{on "click" this.toggleExpand}}
+                    >
+                      {{if
+                        this.expanded
+                        (i18n "video_room.collapse")
+                        (i18n "video_room.expand")
+                      }}
+                    </button>
+                  {{/if}}
+                {{/if}}
 
                 {{#if this.hasCollection}}
                   <div class="vrp__collection">
@@ -1336,212 +1494,209 @@ export default class VideoRoomShell extends Component {
           </div>
         {{/if}}
 
-        {{#if this.showPalette}}
-          <div class="vrp__palette">
-            <div class="vrp__panel-title">{{i18n
-                "video_room.danmaku_color"
-              }}</div>
-            <div class="vrp__palette-grid">
-              {{#each this.palette as |value|}}
-                <button
-                  class="vrp__swatch {{if (eq value this.color) 'is-selected'}}"
-                  style={{this.swatchStyle value}}
-                  type="button"
-                  {{on "click" (fn this.pickColor value)}}
-                ></button>
-              {{/each}}
+        {{#if this.danmakuAvailable}}
+          {{#if this.showPalette}}
+            <div class="vrp__palette">
+              <div class="vrp__panel-title">{{i18n
+                  "video_room.danmaku_color"
+                }}</div>
+              <div class="vrp__palette-grid">
+                {{#each this.palette as |value|}}
+                  <button
+                    class="vrp__swatch
+                      {{if (eq value this.color) 'is-selected'}}"
+                    style={{this.swatchStyle value}}
+                    type="button"
+                    {{on "click" (fn this.pickColor value)}}
+                  ></button>
+                {{/each}}
+              </div>
+              <div class="vrp__style-row">
+                {{#each this.styleOptions as |item|}}
+                  <button
+                    class="vrp__style-chip
+                      {{if (eq item.value this.style) 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.pickStyle item.value)}}
+                  >
+                    {{item.label}}
+                  </button>
+                {{/each}}
+              </div>
             </div>
-            <div class="vrp__style-row">
-              {{#each this.styleOptions as |item|}}
+          {{/if}}
+
+          {{#if this.showSettings}}
+            <div class="vrp__settings">
+              <div class="vrp__panel-title">{{i18n
+                  "video_room.danmaku_settings"
+                }}</div>
+
+              <div class="vrp__setting-row">
+                <span class="vrp__setting-name">{{i18n
+                    "video_room.opacity"
+                  }}</span>
+                <span class="vrp__setting-value">{{this.opacity}}%</span>
+              </div>
+              <input
+                class="vrp__slider"
+                max="100"
+                min="20"
+                type="range"
+                value={{this.opacity}}
+                {{on "input" this.setOpacity}}
+              />
+
+              <div class="vrp__setting-row">
+                <span class="vrp__setting-name">{{i18n
+                    "video_room.speed"
+                  }}</span>
+                <span class="vrp__setting-value">{{this.speed}}%</span>
+              </div>
+              <input
+                class="vrp__slider"
+                max="200"
+                min="50"
+                type="range"
+                value={{this.speed}}
+                {{on "input" this.setSpeed}}
+              />
+
+              <div class="vrp__setting-row">
+                <span class="vrp__setting-name">{{i18n
+                    "video_room.area"
+                  }}</span>
+              </div>
+              <div class="vrp__area-btns">
+                {{#each this.areaOptions as |option|}}
+                  <button
+                    class="vrp__area-btn
+                      {{if (eq option.value this.area) 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.setArea option.value)}}
+                  >
+                    {{option.label}}
+                  </button>
+                {{/each}}
+              </div>
+
+              <div class="vrp__setting-row">
+                <span class="vrp__setting-name">{{i18n
+                    "video_room.font"
+                  }}</span>
+              </div>
+              <div class="vrp__area-btns">
+                {{#each this.fontOptions as |option|}}
+                  <button
+                    class="vrp__area-btn
+                      {{if (eq option.value this.font) 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.setFont option.value)}}
+                  >
+                    {{option.label}}
+                  </button>
+                {{/each}}
+              </div>
+
+              <div class="vrp__setting-row">
+                <span class="vrp__setting-name">{{i18n
+                    "video_room.filter_title"
+                  }}</span>
+              </div>
+              <div class="vrp__area-btns">
                 <button
-                  class="vrp__style-chip
-                    {{if (eq item.value this.style) 'is-selected'}}"
+                  class="vrp__area-btn {{if this.showScroll 'is-selected'}}"
                   type="button"
-                  {{on "click" (fn this.pickStyle item.value)}}
-                >
-                  {{item.label}}
-                </button>
-              {{/each}}
+                  {{on "click" (fn this.toggleType "showScroll")}}
+                >{{i18n "video_room.filter_scroll"}}</button>
+                <button
+                  class="vrp__area-btn {{if this.showTop 'is-selected'}}"
+                  type="button"
+                  {{on "click" (fn this.toggleType "showTop")}}
+                >{{i18n "video_room.filter_top"}}</button>
+                <button
+                  class="vrp__area-btn {{if this.showBottom 'is-selected'}}"
+                  type="button"
+                  {{on "click" (fn this.toggleType "showBottom")}}
+                >{{i18n "video_room.filter_bottom"}}</button>
+                <button
+                  class="vrp__area-btn {{if this.showColor 'is-selected'}}"
+                  type="button"
+                  {{on "click" (fn this.toggleType "showColor")}}
+                >{{i18n "video_room.filter_color"}}</button>
+              </div>
+              <input
+                class="vrp__slider vrp__keyword"
+                placeholder={{i18n "video_room.filter_keyword"}}
+                type="text"
+                value={{this.keyword}}
+                {{on "input" this.updateKeyword}}
+              />
             </div>
+          {{/if}}
+
+          <div class="vrp__list-anchor">
+            <VideoRoomDanmakuList
+              @baseUrl={{this.listBaseUrl}}
+              @getCurrentMs={{this.listCurrentMs}}
+              @onChanged={{this.loadDanmaku}}
+              @onSeek={{this.seekTo}}
+              @open={{this.showList}}
+              @session={{this.session}}
+            />
           </div>
-        {{/if}}
 
-        {{#if this.showSettings}}
-          <div class="vrp__settings">
-            <div class="vrp__panel-title">{{i18n
-                "video_room.danmaku_settings"
-              }}</div>
-
-            <div class="vrp__setting-row">
-              <span class="vrp__setting-name">{{i18n
-                  "video_room.opacity"
-                }}</span>
-              <span class="vrp__setting-value">{{this.opacity}}%</span>
-            </div>
+          {{! 进度条用浏览器原生的那一份（在画面底沿），自绘的那条会跟它抢同一行 }}
+          <form class="vrp__bar" {{on "submit" this.send}}>
+            <button
+              class="vrp__dot"
+              style={{this.dotStyle}}
+              type="button"
+              {{on "click" this.togglePalette}}
+            ></button>
             <input
-              class="vrp__slider"
-              max="100"
-              min="20"
-              type="range"
-              value={{this.opacity}}
-              {{on "input" this.setOpacity}}
-            />
-
-            <div class="vrp__setting-row">
-              <span class="vrp__setting-name">{{i18n "video_room.speed"}}</span>
-              <span class="vrp__setting-value">{{this.speed}}%</span>
-            </div>
-            <input
-              class="vrp__slider"
-              max="200"
-              min="50"
-              type="range"
-              value={{this.speed}}
-              {{on "input" this.setSpeed}}
-            />
-
-            <div class="vrp__setting-row">
-              <span class="vrp__setting-name">{{i18n "video_room.area"}}</span>
-            </div>
-            <div class="vrp__area-btns">
-              {{#each this.areaOptions as |option|}}
-                <button
-                  class="vrp__area-btn
-                    {{if (eq option.value this.area) 'is-selected'}}"
-                  type="button"
-                  {{on "click" (fn this.setArea option.value)}}
-                >
-                  {{option.label}}
-                </button>
-              {{/each}}
-            </div>
-
-            <div class="vrp__setting-row">
-              <span class="vrp__setting-name">{{i18n "video_room.font"}}</span>
-            </div>
-            <div class="vrp__area-btns">
-              {{#each this.fontOptions as |option|}}
-                <button
-                  class="vrp__area-btn
-                    {{if (eq option.value this.font) 'is-selected'}}"
-                  type="button"
-                  {{on "click" (fn this.setFont option.value)}}
-                >
-                  {{option.label}}
-                </button>
-              {{/each}}
-            </div>
-
-            <div class="vrp__setting-row">
-              <span class="vrp__setting-name">{{i18n
-                  "video_room.filter_title"
-                }}</span>
-            </div>
-            <div class="vrp__area-btns">
-              <button
-                class="vrp__area-btn {{if this.showScroll 'is-selected'}}"
-                type="button"
-                {{on "click" (fn this.toggleType "showScroll")}}
-              >{{i18n "video_room.filter_scroll"}}</button>
-              <button
-                class="vrp__area-btn {{if this.showTop 'is-selected'}}"
-                type="button"
-                {{on "click" (fn this.toggleType "showTop")}}
-              >{{i18n "video_room.filter_top"}}</button>
-              <button
-                class="vrp__area-btn {{if this.showBottom 'is-selected'}}"
-                type="button"
-                {{on "click" (fn this.toggleType "showBottom")}}
-              >{{i18n "video_room.filter_bottom"}}</button>
-              <button
-                class="vrp__area-btn {{if this.showColor 'is-selected'}}"
-                type="button"
-                {{on "click" (fn this.toggleType "showColor")}}
-              >{{i18n "video_room.filter_color"}}</button>
-            </div>
-            <input
-              class="vrp__slider vrp__keyword"
-              placeholder={{i18n "video_room.filter_keyword"}}
+              class="vrp__input"
+              maxlength={{this.maxLength}}
+              placeholder={{i18n "video_room.danmaku_placeholder"}}
               type="text"
-              value={{this.keyword}}
-              {{on "input" this.updateKeyword}}
+              value={{this.draft}}
+              {{on "focus" this.requireLogin}}
+              {{on "input" this.updateDraft}}
             />
-          </div>
+            <button
+              class="vrp__send"
+              disabled={{not this.canSubmit}}
+              type="submit"
+            >
+              {{i18n "video_room.send"}}
+            </button>
+            <button
+              class="vrp__tool {{if this.showList 'is-on'}}"
+              title={{i18n "video_room.danmaku_list"}}
+              type="button"
+              {{on "click" this.toggleList}}
+            >
+              {{dIcon "bars"}}
+            </button>
+            <button
+              class="vrp__tool {{if this.showSettings 'is-on'}}"
+              title={{i18n "video_room.danmaku_settings"}}
+              type="button"
+              {{on "click" this.toggleSettings}}
+            >
+              {{dIcon "gear"}}
+            </button>
+            <button
+              class="vrp__tool {{if this.danmakuOn 'is-on'}}"
+              title={{i18n "video_room.danmaku"}}
+              type="button"
+              {{on "click" this.toggleDanmaku}}
+            >
+              {{dIcon "comment-dots"}}
+            </button>
+            <span class="vrp__count">{{this.danmakuCount}}</span>
+          </form>
         {{/if}}
-
-        {{#if this.showList}}
-          <div class="vrp__list-panel">
-            <div class="vrp__list-head">
-              <span>{{i18n "video_room.time"}}</span>
-              <span>{{i18n "video_room.content"}}</span>
-              <span>{{i18n "video_room.sender"}}</span>
-            </div>
-            <div class="vrp__list-body">
-              {{#each this.danmakuRows as |row|}}
-                <div class="vrp__list-row">
-                  <span class="vrp__list-time">{{row.at_ms}}</span>
-                  <span class="vrp__list-content">{{row.body}}</span>
-                  <span class="vrp__list-sender">{{row.username}}</span>
-                </div>
-              {{else}}
-                <div class="vrp__list-empty">{{i18n
-                    "video_room.no_danmaku"
-                  }}</div>
-              {{/each}}
-            </div>
-          </div>
-        {{/if}}
-
-        {{! 进度条用浏览器原生的那一份（在画面底沿），自绘的那条会跟它抢同一行 }}
-        <form class="vrp__bar" {{on "submit" this.send}}>
-          <button
-            class="vrp__dot"
-            style={{this.dotStyle}}
-            type="button"
-            {{on "click" this.togglePalette}}
-          ></button>
-          <input
-            class="vrp__input"
-            maxlength={{this.maxLength}}
-            placeholder={{i18n "video_room.danmaku_placeholder"}}
-            type="text"
-            value={{this.draft}}
-            {{on "focus" this.requireLogin}}
-            {{on "input" this.updateDraft}}
-          />
-          <button
-            class="vrp__send"
-            disabled={{not this.canSubmit}}
-            type="submit"
-          >
-            {{i18n "video_room.send"}}
-          </button>
-          <button
-            class="vrp__tool {{if this.showList 'is-on'}}"
-            title={{i18n "video_room.danmaku_list"}}
-            type="button"
-            {{on "click" this.toggleList}}
-          >
-            {{dIcon "bars"}}
-          </button>
-          <button
-            class="vrp__tool {{if this.showSettings 'is-on'}}"
-            title={{i18n "video_room.danmaku_settings"}}
-            type="button"
-            {{on "click" this.toggleSettings}}
-          >
-            {{dIcon "gear"}}
-          </button>
-          <button
-            class="vrp__tool {{if this.danmakuOn 'is-on'}}"
-            title={{i18n "video_room.danmaku"}}
-            type="button"
-            {{on "click" this.toggleDanmaku}}
-          >
-            {{dIcon "comment-dots"}}
-          </button>
-          <span class="vrp__count">{{this.danmakuCount}}</span>
-        </form>
       </section>
 
       <aside class="vrp__right">
@@ -1586,12 +1741,14 @@ export default class VideoRoomShell extends Component {
                 {{on "click" (fn this.switchTopic topic.id)}}
               >
                 <span class="vrp__item-cover">
+                  <span class="vrp__item-ph">{{dIcon "video"}}</span>
                   {{#if topic.cover}}
                     <img
                       alt=""
                       class="vrp__item-img"
                       loading="lazy"
                       src={{topic.cover}}
+                      {{on "error" this.hideBrokenCover}}
                     />
                   {{/if}}
                   {{#if topic.duration}}
