@@ -1,23 +1,28 @@
-
 /*! build-stamp: 20261128174526x */
 // 视频房间（桌面）：版式照 LightSNS 的视频详情页，尺寸取自 1440x900 实测。
 // 左边整屏画面（含弹幕层、左侧竖排工具、右侧竖排互动栏、底部信息块、自绘控制条、弹幕条），
 // 右边 420 固定栏（4 个 tab + 面板）。深色底是那一版设计本身，其余颜色走主题令牌。
 @use "lib/viewport";
 
+.vrp,
+.kpv {
+  --vr-ink-rgb: 255 255 255;
+  --vr-stage-bg: rgb(var(--always-black-rgb));
+}
+
 .vrp {
   --vrp-right-width: 420px;
-  --vrp-card: rgb(255 255 255 / 10%);
-  --vrp-line: rgb(255 255 255 / 8%);
-  --vrp-ink: #fff;
-  --vrp-ink-soft: rgb(255 255 255 / 58%);
+  --vrp-card: rgb(var(--primary-rgb), 0.1);
+  --vrp-line: rgb(var(--primary-rgb), 0.1);
+  --vrp-ink: rgb(var(--vr-ink-rgb));
+  --vrp-ink-soft: rgb(var(--vr-ink-rgb) / 58%);
   --vrp-bar-height: 56px;
   --vrp-progress-height: 4px;
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: flex;
-  background: #000;
+  background: var(--vr-stage-bg);
   color: var(--vrp-ink);
   overflow: hidden;
 }
@@ -26,7 +31,7 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  background: #000;
+  background: var(--vr-stage-bg);
 }
 
 .vrp__stage {
@@ -47,7 +52,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background: #000;
+  background: var(--vr-stage-bg);
 }
 
 .vrp__backdrop-video {
@@ -67,7 +72,7 @@
   max-height: 100%;
   width: 100%;
   aspect-ratio: var(--vrp-aspect, 16 / 9);
-  background: #000;
+  background: var(--vr-stage-bg);
 }
 
 .vrp__player,
@@ -77,7 +82,7 @@
   height: 100%;
   border: 0;
   object-fit: contain;
-  background: #000;
+  background: var(--vr-stage-bg);
 }
 
 // 弹幕层：铺满画面，节点长相由这一层决定（弹幕层只出 .danmaku-item）
@@ -96,7 +101,7 @@
     white-space: nowrap;
     font-size: 22px;
     line-height: 26px;
-    text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
+    text-shadow: 0 1px 3px rgb(var(--always-black-rgb) / 70%);
     will-change: transform;
 
     // 层本身不吃点击（否则整块盖住画面、连暂停都点不到），
@@ -125,13 +130,13 @@
   height: 48px;
   border: 0;
   border-radius: 50%;
-  background: rgb(0 0 0 / 35%);
+  background: rgb(var(--always-black-rgb) / 35%);
   color: var(--vrp-ink);
   font-size: 20px;
   cursor: pointer;
 
   &.is-on {
-    color: #ff2d55;
+    color: var(--tertiary);
   }
 }
 
@@ -161,7 +166,7 @@
   padding: 0;
 
   &.is-on {
-    color: #ff2d55;
+    color: var(--tertiary);
   }
 }
 
@@ -172,13 +177,13 @@
   width: 48px;
   height: 48px;
   font-size: 30px;
-  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 35%));
+  filter: drop-shadow(0 1px 3px rgb(var(--always-black-rgb) / 35%));
 }
 
 .vrp__action-num {
   font-size: 11px;
   line-height: 1;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+  text-shadow: 0 1px 2px rgb(var(--always-black-rgb) / 45%);
 }
 
 .vrp__action--avatar {
@@ -191,7 +196,7 @@
   height: 48px;
   border-radius: 50%;
   overflow: hidden;
-  border: 2px solid #fff;
+  border: 2px solid var(--vrp-ink);
 
   img {
     width: 100%;
@@ -212,13 +217,13 @@
   height: 20px;
   border: 0;
   border-radius: 50%;
-  background: #ff2d55;
-  color: #fff;
+  background: var(--tertiary);
+  color: rgb(var(--vr-ink-rgb));
   font-size: 12px;
   cursor: pointer;
 
   &.is-on {
-    background: rgb(255 255 255 / 22%);
+    background: rgb(var(--vr-ink-rgb) / 22%);
   }
 }
 
@@ -233,7 +238,7 @@
   z-index: 12;
   width: 510px;
   max-width: calc(100% - 140px);
-  text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  text-shadow: 0 1px 3px rgb(var(--always-black-rgb) / 45%);
 }
 
 .vrp__author {
@@ -358,7 +363,7 @@
   height: 20px;
   border: 0;
   border-radius: 4px;
-  background: rgb(255 255 255 / 12%);
+  background: rgb(var(--vr-ink-rgb) / 12%);
   color: var(--vrp-ink);
   font-size: 12px;
   cursor: pointer;
@@ -377,14 +382,14 @@
   z-index: 13;
   height: var(--vrp-progress-height);
   border-radius: 2px;
-  background: rgb(255 255 255 / 26%);
+  background: rgb(var(--vr-ink-rgb) / 26%);
   cursor: pointer;
 }
 
 .vrp__progress-fill {
   height: 100%;
   border-radius: 2px;
-  background: #fff;
+  background: rgb(var(--vr-ink-rgb));
 }
 
 .vrp__progress-dot {
@@ -394,8 +399,8 @@
   height: 6px;
   translate: -50% -50%;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 4px rgb(0 0 0 / 45%);
+  background: rgb(var(--vr-ink-rgb));
+  box-shadow: 0 0 4px rgb(var(--always-black-rgb) / 45%);
 }
 
 // 弹幕条：画面内贴底 56 高，渐变压底（LightSNS 实测 y844 h56，输入条 y854 h36）
@@ -409,14 +414,14 @@
   gap: 8px;
   height: var(--vrp-bar-height);
   padding: 0 16px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 60%));
+  background: linear-gradient(transparent, rgb(var(--always-black-rgb) / 60%));
 }
 
 .vrp__dot {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
-  border: 2px solid rgb(255 255 255 / 70%);
+  border: 2px solid rgb(var(--vr-ink-rgb) / 70%);
   border-radius: 50%;
   cursor: pointer;
 }
@@ -428,12 +433,12 @@
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 18px;
-  background: rgb(255 255 255 / 12%);
+  background: rgb(var(--vr-ink-rgb) / 12%);
   color: var(--vrp-ink);
   font-size: 14px;
 
   &::placeholder {
-    color: rgb(255 255 255 / 45%);
+    color: rgb(var(--vr-ink-rgb) / 45%);
   }
 }
 
@@ -443,13 +448,13 @@
   padding: 0 14px;
   border: 0;
   border-radius: 14px;
-  background: rgb(255 255 255 / 18%);
+  background: rgb(var(--vr-ink-rgb) / 18%);
   color: var(--vrp-ink);
   font-size: 13px;
   cursor: pointer;
 
   &:disabled {
-    color: rgb(255 255 255 / 35%);
+    color: rgb(var(--vr-ink-rgb) / 35%);
     cursor: not-allowed;
   }
 }
@@ -464,19 +469,19 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: rgb(255 255 255 / 72%);
+  color: rgb(var(--vr-ink-rgb) / 72%);
   font-size: 18px;
   cursor: pointer;
 
   &.is-on {
-    color: #fff;
+    color: rgb(var(--vr-ink-rgb));
   }
 }
 
 .vrp__count {
   flex: 0 0 auto;
   font-size: 12px;
-  color: rgb(255 255 255 / 58%);
+  color: rgb(var(--vr-ink-rgb) / 58%);
 }
 
 // 三个浮层：设置 260x256 / 列表宽 380 / 色板 324x124（LightSNS 实测）
@@ -490,7 +495,7 @@
   padding: 16px 18px;
   border-radius: 12px;
   background: rgb(28 28 32 / 95%);
-  box-shadow: 0 8px 32px rgb(0 0 0 / 40%);
+  box-shadow: 0 8px 32px rgb(var(--always-black-rgb) / 40%);
 }
 
 .vrp__palette {
@@ -503,7 +508,7 @@
   padding: 14px;
   border-radius: 12px;
   background: rgb(28 28 32 / 95%);
-  box-shadow: 0 8px 32px rgb(0 0 0 / 40%);
+  box-shadow: 0 8px 32px rgb(var(--always-black-rgb) / 40%);
 }
 
 .vrp__list-panel {
@@ -519,7 +524,7 @@
   border-radius: 12px;
   background: rgb(22 24 35 / 78%);
   backdrop-filter: blur(18px);
-  box-shadow: 0 14px 40px rgb(0 0 0 / 34%);
+  box-shadow: 0 14px 40px rgb(var(--always-black-rgb) / 34%);
   overflow: hidden;
 }
 
@@ -538,11 +543,11 @@
 }
 
 .vrp__setting-name {
-  color: rgb(255 255 255 / 78%);
+  color: rgb(var(--vr-ink-rgb) / 78%);
 }
 
 .vrp__setting-value {
-  color: rgb(255 255 255 / 52%);
+  color: rgb(var(--vr-ink-rgb) / 52%);
 }
 
 .vrp__slider {
@@ -560,10 +565,10 @@
 .vrp__area-btn {
   flex: 1;
   height: 28px;
-  border: 1px solid rgb(255 255 255 / 18%);
+  border: 1px solid rgb(var(--vr-ink-rgb) / 18%);
   border-radius: 6px;
   background: transparent;
-  color: rgb(255 255 255 / 68%);
+  color: rgb(var(--vr-ink-rgb) / 68%);
   font-size: 12px;
   cursor: pointer;
 
@@ -582,7 +587,7 @@
 .vrp__swatch {
   width: 100%;
   aspect-ratio: 1;
-  border: 1px solid rgb(255 255 255 / 22%);
+  border: 1px solid rgb(var(--vr-ink-rgb) / 22%);
   border-radius: 4px;
   cursor: pointer;
 
@@ -601,10 +606,10 @@
 .vrp__style-chip {
   flex: 1;
   height: 28px;
-  border: 1px solid rgb(255 255 255 / 18%);
+  border: 1px solid rgb(var(--vr-ink-rgb) / 18%);
   border-radius: 6px;
   background: transparent;
-  color: rgb(255 255 255 / 68%);
+  color: rgb(var(--vr-ink-rgb) / 68%);
   font-size: 12px;
   cursor: pointer;
 
@@ -620,8 +625,8 @@
   gap: 8px;
   padding: 10px 14px;
   font-size: 12px;
-  color: rgb(255 255 255 / 55%);
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  color: rgb(var(--vr-ink-rgb) / 55%);
+  border-bottom: 1px solid rgb(var(--vr-ink-rgb) / 8%);
 }
 
 .vrp__list-body {
@@ -634,11 +639,11 @@
   gap: 8px;
   padding: 8px 14px;
   font-size: 13px;
-  border-bottom: 1px solid rgb(255 255 255 / 5%);
+  border-bottom: 1px solid rgb(var(--vr-ink-rgb) / 5%);
 }
 
 .vrp__list-time {
-  color: rgb(255 255 255 / 52%);
+  color: rgb(var(--vr-ink-rgb) / 52%);
 }
 
 .vrp__list-content {
@@ -648,7 +653,7 @@
 }
 
 .vrp__list-sender {
-  color: rgb(255 255 255 / 52%);
+  color: rgb(var(--vr-ink-rgb) / 52%);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -658,7 +663,7 @@
   padding: 24px 14px;
   text-align: center;
   font-size: 13px;
-  color: rgb(255 255 255 / 45%);
+  color: rgb(var(--vr-ink-rgb) / 45%);
 }
 
 // 右侧固定栏：420 宽、深底、左 1px 分割（LightSNS 实测 x1020..1440）
@@ -668,7 +673,8 @@
   width: var(--vrp-right-width);
   display: flex;
   flex-direction: column;
-  background: #161823;
+  background: var(--secondary);
+  color: var(--primary);
   border-inline-start: 1px solid var(--vrp-line);
   z-index: 10;
 }
@@ -686,14 +692,14 @@
 .vrp__tab {
   border: 0;
   background: transparent;
-  color: rgb(255 255 255 / 60%);
+  color: rgb(var(--primary-rgb) / 60%);
   font-size: 15px;
   font-weight: 400;
   cursor: pointer;
   padding: 0;
 
   &.is-on {
-    color: #fff;
+    color: var(--primary);
     font-weight: 600;
   }
 }
@@ -733,7 +739,7 @@
   width: 130px;
   height: 78px;
   border-radius: 8px;
-  background: rgb(255 255 255 / 8%);
+  background: rgb(var(--primary-rgb) / 8%);
   overflow: hidden;
 }
 
@@ -749,7 +755,7 @@
   bottom: 4px;
   padding: 0 4px;
   border-radius: 3px;
-  background: rgb(0 0 0 / 60%);
+  background: rgb(var(--always-black-rgb) / 60%);
   font-size: 11px;
 }
 
@@ -771,7 +777,7 @@
   display: block;
   margin-top: 6px;
   font-size: 12px;
-  color: rgb(255 255 255 / 52%);
+  color: rgb(var(--primary-rgb) / 52%);
 }
 
 .vrp__item--episode {
@@ -786,7 +792,7 @@
 .vrp__comment-name {
   margin-bottom: 4px;
   font-size: 13px;
-  color: rgb(255 255 255 / 72%);
+  color: rgb(var(--primary-rgb) / 72%);
 }
 
 .vrp__comment-text {
@@ -802,7 +808,7 @@
   padding: 32px 12px;
   text-align: center;
   font-size: 13px;
-  color: rgb(255 255 255 / 45%);
+  color: rgb(var(--primary-rgb) / 45%);
 }
 
 // 整屏页：收掉核心的外壳宽度与内边距
@@ -845,8 +851,8 @@ body.vr-page .powered-by-discourse {
   height: 72px;
   border: 0;
   border-radius: 50%;
-  background: rgb(0 0 0 / 45%);
-  color: #fff;
+  background: rgb(var(--always-black-rgb) / 45%);
+  color: rgb(var(--vr-ink-rgb));
   font-size: 30px;
   cursor: pointer;
   pointer-events: auto;
@@ -957,8 +963,8 @@ body.vr-page .powered-by-discourse {
   padding: 12px 14px;
   border-radius: 12px;
   background: rgb(28 28 32 / 96%);
-  color: #fff;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+  color: rgb(var(--vr-ink-rgb));
+  box-shadow: 0 10px 30px rgb(var(--always-black-rgb) / 45%);
 }
 
 .vrp__dm-menu-head {
@@ -967,7 +973,7 @@ body.vr-page .powered-by-discourse {
   justify-content: space-between;
   margin-bottom: 6px;
   font-size: 12px;
-  color: rgb(255 255 255 / 65%);
+  color: rgb(var(--vr-ink-rgb) / 65%);
 }
 
 .vrp__dm-menu-user {
@@ -987,7 +993,7 @@ body.vr-page .powered-by-discourse {
   display: block;
   margin-bottom: 6px;
   font-size: 12px;
-  color: rgb(255 255 255 / 60%);
+  color: rgb(var(--vr-ink-rgb) / 60%);
 }
 
 .vrp__dm-chips {
@@ -998,10 +1004,10 @@ body.vr-page .powered-by-discourse {
 
 .vrp__dm-chip {
   padding: 4px 10px;
-  border: 1px solid rgb(255 255 255 / 22%);
+  border: 1px solid rgb(var(--vr-ink-rgb) / 22%);
   border-radius: 999px;
   background: transparent;
-  color: #fff;
+  color: rgb(var(--vr-ink-rgb));
   font-size: 12px;
   cursor: pointer;
 
@@ -1024,8 +1030,8 @@ body.vr-page .powered-by-discourse {
   padding: 5px 10px;
   border: 0;
   border-radius: 6px;
-  background: rgb(255 255 255 / 10%);
-  color: #fff;
+  background: rgb(var(--vr-ink-rgb) / 10%);
+  color: rgb(var(--vr-ink-rgb));
   font-size: 12px;
   cursor: pointer;
 
@@ -1097,7 +1103,7 @@ body.vr-page .powered-by-discourse {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--vr-stage-bg);
   border-radius: var(--d-border-radius);
   overflow: hidden;
 }
@@ -1108,7 +1114,7 @@ body.vr-page .powered-by-discourse {
   width: 100%;
   height: 100%;
   border: 0;
-  background: #000;
+  background: var(--vr-stage-bg);
   object-fit: contain;
 }
 
@@ -1559,7 +1565,7 @@ html.kpv-sheet-open body {
   background: var(--secondary);
   border-top: 1px solid var(--primary-low);
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -10px 30px rgb(0 0 0 / 0.3);
+  box-shadow: 0 -10px 30px rgb(var(--always-black-rgb) / 0.3);
   transform: translateY(100%);
   transition: transform 0.3s cubic-bezier(0.1, 0.9, 0.2, 1);
   overscroll-behavior: contain;
@@ -1583,7 +1589,7 @@ html.kpv-sheet-open body {
   inset: 0;
   z-index: 1299;
   display: block;
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(var(--always-black-rgb) / 0.45);
 }
 
 .kpv-coll.is-open .kpv-coll__close {
@@ -1702,7 +1708,7 @@ html.kpv-sheet-open body {
   border: 1px solid var(--primary-low);
   border-radius: var(--d-border-radius);
   background: var(--secondary);
-  box-shadow: 0 10px 26px rgb(0 0 0 / 35%);
+  box-shadow: 0 10px 26px rgb(var(--always-black-rgb) / 35%);
   color: var(--primary);
   font-size: var(--font-down-1);
 }
@@ -1771,7 +1777,13 @@ html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-so
 }
 
 // 收掉播放器段后，紧跟在它后面的那段不再要额外的上边距
-html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked .kpv-source-line + p {
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  .kpv-source-line
+  + p {
   margin-top: 0;
 }
 
@@ -1816,7 +1828,6 @@ body:has(#reply-control.open) .vrp {
 }
 
 .dm-list {
-  position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2148,8 +2159,6 @@ body:has(#reply-control.open) .vrp {
     }
   }
 
-
-
   &__body {
     // 高度按内容走，只在「内容多」时才封顶滚动。
     // 原来写死 240px：视频内页的浮层正好，但同一套 class 也被沉浸式面板复用，
@@ -2408,7 +2417,7 @@ html
     border: 0;
     border-radius: var(--d-border-radius);
     background: var(--secondary);
-    box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
+    box-shadow: 0 18px 48px rgb(var(--always-black-rgb) / 35%);
   }
 
   .kpv__collection-head {
@@ -2554,6 +2563,7 @@ html
   + :is(p, ul, ol, h1, h2, h3, h4, h5, h6, figure) {
   margin-top: 0;
 }
+
 // 懒加载插件把播放器包成 <p class="lazy-video-wrapper">，块本身高 0 但自带上下边距，
 // 收掉内容后这两条边距就是那条「空行」。直接把这层包装的边距清零。
 html
@@ -2643,4 +2653,28 @@ html
     height: 52px;
     min-height: 0;
   }
+}
+
+.vrp__keyword {
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 1px solid rgb(var(--primary-rgb), 0.2);
+  border-radius: 8px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.kpv__keyword {
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 1px solid rgb(var(--primary-rgb), 0.2);
+  border-radius: 8px;
+  background: rgb(var(--primary-rgb), 0.08);
+  color: var(--primary);
+  font-size: 13px;
 }

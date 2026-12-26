@@ -74,4 +74,19 @@ RSpec.describe VideoRoom::BilibiliDanmaku do
     end
   end
 
+  describe "circuit breaker" do
+    before { described_class.reset_circuit! }
+    after { described_class.reset_circuit! }
+
+    it "opens after repeated failures and closes on reset" do
+      expect(described_class.circuit_open?).to eq(false)
+
+      described_class::CIRCUIT_THRESHOLD.times { described_class.record_failure! }
+
+      expect(described_class.circuit_open?).to eq(true)
+
+      described_class.reset_circuit!
+      expect(described_class.circuit_open?).to eq(false)
+    end
+  end
 end

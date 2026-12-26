@@ -57,9 +57,11 @@ export default class VideoRoomDetailSheet extends Component {
 
   get dragStyle() {
     if (!this.dragY) {
-      return "";
+      return null;
     }
-    return `transform: translateY(${this.dragY}px); transition: none;`;
+    return trustHTML(
+      `transform: translateY(${this.dragY}px); transition: none;`
+    );
   }
 
   // 「更多视频」只画前 N 条：分类可能有几十屏，一次铺开就是几十张封面。
@@ -102,7 +104,11 @@ export default class VideoRoomDetailSheet extends Component {
   }
 
   <template>
-    <div class="vr-immersive__mask" role="presentation" {{on "click" @onClose}}></div>
+    <div
+      class="vr-immersive__mask"
+      role="presentation"
+      {{on "click" @onClose}}
+    ></div>
     <div
       class="vr-immersive__sheet vr-immersive__sheet--detail"
       style={{this.dragStyle}}
@@ -155,7 +161,8 @@ export default class VideoRoomDetailSheet extends Component {
                   {{on "click" (fn @onSelect item.index)}}
                 >
                   <span
-                    class="vr-immersive__detail-cover {{unless item.cover 'is-empty'}}"
+                    class="vr-immersive__detail-cover
+                      {{unless item.cover 'is-empty'}}"
                   >
                     {{#if item.cover}}
                       <img
@@ -168,7 +175,9 @@ export default class VideoRoomDetailSheet extends Component {
                       {{dIcon "play"}}
                     {{/if}}
                   </span>
-                  <span class="vr-immersive__detail-item-title">{{item.title}}</span>
+                  <span
+                    class="vr-immersive__detail-item-title"
+                  >{{item.title}}</span>
                 </button>
               {{/each}}
             </div>

@@ -83,7 +83,7 @@ export class DanmakuSnapshot {
     let lo = 0;
     let hi = this.buckets.length;
     while (lo < hi) {
-      const mid = (lo + hi) >> 1;
+      const mid = Math.floor((lo + hi) / 2);
       if (this.buckets[mid].minute < minute) {
         lo = mid + 1;
       } else {
@@ -101,7 +101,7 @@ export class DanmakuSnapshot {
     let a = 0;
     let b = rows.length;
     while (a < b) {
-      const m = (a + b) >> 1;
+      const m = Math.floor((a + b) / 2);
       if (rows[m].at_ms < ms) {
         a = m + 1;
       } else {

@@ -98,6 +98,39 @@ RSpec.describe VideoRoom::TopicMetaParser do
     it "不是媒体文件的链接不算视频" do
       expect(described_class.parse('<p><a href="/t/other/123">别的帖子</a></p>')).to be_nil
     end
+
+    it "外站视频地址不在白名单里时不算视频" do
+      cooked = '<video><source src="https://evil.example/x.mp4"></video>'
+      expect(described_class.parse(cooked)).to be_nil
+    end
+
+    it "白名单里的外站视频地址可以识别" do
+      SiteSetting.video_room_allowed_video_hosts = "media.example.com"
+      cooked = '<video><source src="https://media.example.com/x.mp4"></video>'
+
+      result = described_class.parse(cooked)
+
+      expect(result.kind).to eq("file")
+      expect(result.source_url).to eq("https://media.example.com/x.mp4")
+    end
+
+    it "外站 poster 不会被当成封面，但仍能识别视频" do
+      cooked = '<video poster="http://127.0.0.1:9/ssrf.jpg"><source src="/uploads/e.mp4"></video>'
+
+      result = described_class.parse(cooked)
+
+      expect(result.kind).to eq("file")
+      expect(result.cover_url).to be_nil
+      expect(result.source_url).to eq("/uploads/e.mp4")
+    end
+
+    it "站内绝对地址的 poster 可以当封面" do
+      cooked = "<video poster=\"#{Discourse.base_url}/uploads/e.jpg\"><source src=\"/uploads/e.mp4\"></video>"
+
+      result = described_class.parse(cooked)
+
+      expect(result.cover_url).to eq("#{Discourse.base_url}/uploads/e.jpg")
+    end
   end
 
   describe ".sync!" do

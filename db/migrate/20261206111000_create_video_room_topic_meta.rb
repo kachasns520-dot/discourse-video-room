@@ -17,17 +17,21 @@
 #   parsed_at    最后一次解析时间。为空表示还没解析过
 class CreateVideoRoomTopicMeta < ActiveRecord::Migration[8.0]
   def change
-    create_table :video_room_topic_meta do |t|
-      t.integer :topic_id, null: false
-      t.string :cover_url
-      t.bigint :duration_ms
-      t.string :source_kind
-      t.string :source_url
-      t.datetime :parsed_at
+    unless table_exists?(:video_room_topic_meta)
+      create_table :video_room_topic_meta do |t|
+        t.integer :topic_id, null: false
+        t.string :cover_url
+        t.bigint :duration_ms
+        t.string :source_kind
+        t.string :source_url
+        t.datetime :parsed_at
 
-      t.timestamps
+        t.timestamps
+      end
     end
 
-    add_index :video_room_topic_meta, :topic_id, unique: true
+    unless index_exists?(:video_room_topic_meta, :topic_id, unique: true)
+      add_index :video_room_topic_meta, :topic_id, unique: true
+    end
   end
 end

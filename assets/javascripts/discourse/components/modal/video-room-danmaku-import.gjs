@@ -31,7 +31,7 @@ export default class VideoRoomDanmakuImportModal extends Component {
   }
 
   willDestroy() {
-super.willDestroy(...arguments);
+    super.willDestroy(...arguments);
     this.polling = false;
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
@@ -98,7 +98,9 @@ super.willDestroy(...arguments);
 
   @action
   async toggleSync() {
-    if (this.syncBusy) {return;}
+    if (this.syncBusy) {
+      return;
+    }
     this.syncBusy = true;
     this.syncError = null;
     try {
@@ -125,7 +127,9 @@ super.willDestroy(...arguments);
 
   @action
   async syncNow() {
-    if (this.syncBusy) {return;}
+    if (this.syncBusy) {
+      return;
+    }
     this.syncBusy = true;
     this.syncError = null;
     try {
@@ -144,7 +148,9 @@ super.willDestroy(...arguments);
 
   @action
   async submit() {
-    if (!this.canSubmit) {return;}
+    if (!this.canSubmit) {
+      return;
+    }
     this.busy = true;
     this.resultText = null;
     this.errorText = null;
@@ -181,7 +187,9 @@ super.willDestroy(...arguments);
   }
 
   async pollStatus() {
-    if (!this.token || !this.polling) {return;}
+    if (!this.token || !this.polling) {
+      return;
+    }
     try {
       const data = await ajax(
         `/video-room/danmaku_import/${this.args.model.topicId}/status/${this.token}`
@@ -223,7 +231,11 @@ super.willDestroy(...arguments);
   }
 
   <template>
-    <DModal class="vr-import-modal" @closeModal={{@closeModal}} @title={{i18n "video_room.import.title"}}>
+    <DModal
+      class="vr-import-modal"
+      @closeModal={{@closeModal}}
+      @title={{i18n "video_room.import.title"}}
+    >
       <:body>
         <div class="vr-import-modal__content">
           <p class="vr-import-modal__hint">{{i18n "video_room.import.hint"}}</p>
@@ -231,14 +243,22 @@ super.willDestroy(...arguments);
           <div class="vr-import-modal__form">
             <label class="vr-import-modal__field vr-import-modal__field--full">
               <span>{{i18n "video_room.import.bv"}}</span>
-              <input placeholder="BV1..." type="text" value={{this.bv}} {{on "input" this.updateBv}} />
+              <input
+                placeholder={{i18n "video_room.bv_placeholder"}}
+                type="text"
+                value={{this.bv}}
+                {{on "input" this.updateBv}}
+              />
             </label>
 
             <label class="vr-import-modal__field vr-import-modal__field--full">
               <span>{{i18n "video_room.import.episode"}}</span>
               <select {{on "change" this.updateIndex}}>
                 {{#each this.episodes as |episode|}}
-                  <option selected={{eq episode.index this.videoIndex}} value={{episode.index}}>
+                  <option
+                    selected={{eq episode.index this.videoIndex}}
+                    value={{episode.index}}
+                  >
                     {{episode.name}}
                   </option>
                 {{/each}}
@@ -248,50 +268,106 @@ super.willDestroy(...arguments);
             <div class="vr-import-modal__field-row">
               <label class="vr-import-modal__field">
                 <span>{{i18n "video_room.import.offset"}}</span>
-                <input step="0.1" type="number" value={{this.offsetSeconds}} {{on "input" this.updateOffset}} />
+                <input
+                  step="0.1"
+                  type="number"
+                  value={{this.offsetSeconds}}
+                  {{on "input" this.updateOffset}}
+                />
               </label>
               <label class="vr-import-modal__field">
                 <span>{{i18n "video_room.import.page"}}</span>
-                <input min="1" type="number" value={{this.page}} {{on "input" this.updatePage}} />
+                <input
+                  min="1"
+                  type="number"
+                  value={{this.page}}
+                  {{on "input" this.updatePage}}
+                />
               </label>
             </div>
           </div>
 
-          {{#if this.resultText}}<p class="vr-import-modal__feedback is-success">{{this.resultText}}</p>{{/if}}
-          {{#if this.errorText}}<p class="vr-import-modal__feedback is-error">{{this.errorText}}</p>{{/if}}
+          {{#if this.resultText}}<p
+              class="vr-import-modal__feedback is-success"
+            >{{this.resultText}}</p>{{/if}}
+          {{#if this.errorText}}<p
+              class="vr-import-modal__feedback is-error"
+            >{{this.errorText}}</p>{{/if}}
 
-          <section aria-label={{i18n "video_room.sync.title"}} class="vr-import-modal__sync">
+          <section
+            aria-label={{i18n "video_room.sync.title"}}
+            class="vr-import-modal__sync"
+          >
             <div class="vr-import-modal__sync-head">
               <div class="vr-import-modal__sync-copy">
                 <h3>{{i18n "video_room.sync.title"}}</h3>
                 <p>{{i18n "video_room.sync.hint"}}</p>
               </div>
-              <button aria-pressed={{if this.syncEnabled "true" "false"}} class="vr-import-modal__switch {{if this.syncEnabled 'is-on'}}" disabled={{this.syncBusy}} type="button" {{on "click" this.toggleSync}}>
-                <span aria-hidden="true" class="vr-import-modal__switch-track"><span class="vr-import-modal__switch-thumb"></span></span>
-                <span>{{if this.syncEnabled (i18n "video_room.sync.enabled") (i18n "video_room.sync.off_label")}}</span>
+              <button
+                aria-pressed={{if this.syncEnabled "true" "false"}}
+                class="vr-import-modal__switch {{if this.syncEnabled 'is-on'}}"
+                disabled={{this.syncBusy}}
+                type="button"
+                {{on "click" this.toggleSync}}
+              >
+                <span
+                  aria-hidden="true"
+                  class="vr-import-modal__switch-track"
+                ><span class="vr-import-modal__switch-thumb"></span></span>
+                <span>{{if
+                    this.syncEnabled
+                    (i18n "video_room.sync.enabled")
+                    (i18n "video_room.sync.off_label")
+                  }}</span>
               </button>
             </div>
 
             <div class="vr-import-modal__sync-actions">
-              <button class="btn btn-default" disabled={{this.syncBusy}} type="button" {{on "click" this.syncNow}}>{{i18n "video_room.sync.run_now"}}</button>
+              <button
+                class="btn btn-default"
+                disabled={{this.syncBusy}}
+                type="button"
+                {{on "click" this.syncNow}}
+              >{{i18n "video_room.sync.run_now"}}</button>
             </div>
 
             {{#if this.subscription}}
               <dl class="vr-import-modal__sync-stats">
-                <div><dt>{{i18n "video_room.sync.next_sync_at"}}</dt><dd>{{if this.subscription.next_sync_at (dFormatDate this.subscription.next_sync_at format="medium") "-"}}</dd></div>
-                <div><dt>{{i18n "video_room.sync.last_new_count"}}</dt><dd>{{this.subscription.last_new_count}}</dd></div>
-                <div><dt>{{i18n "video_room.sync.empty_runs"}}</dt><dd>{{this.subscription.consecutive_empty_runs}}</dd></div>
+                <div><dt>{{i18n "video_room.sync.next_sync_at"}}</dt><dd>{{if
+                      this.subscription.next_sync_at
+                      (dFormatDate
+                        this.subscription.next_sync_at format="medium"
+                      )
+                      "-"
+                    }}</dd></div>
+                <div><dt>{{i18n "video_room.sync.last_new_count"}}</dt><dd
+                  >{{this.subscription.last_new_count}}</dd></div>
+                <div><dt>{{i18n "video_room.sync.empty_runs"}}</dt><dd
+                  >{{this.subscription.consecutive_empty_runs}}</dd></div>
               </dl>
-              {{#if this.subscription.last_error}}<p class="vr-import-modal__sync-error">{{this.subscription.last_error}}</p>{{/if}}
+              {{#if this.subscription.last_error}}<p
+                  class="vr-import-modal__sync-error"
+                >{{this.subscription.last_error}}</p>{{/if}}
             {{/if}}
-            {{#if this.syncError}}<p class="vr-import-modal__feedback is-error">{{this.syncError}}</p>{{/if}}
+            {{#if this.syncError}}<p
+                class="vr-import-modal__feedback is-error"
+              >{{this.syncError}}</p>{{/if}}
           </section>
         </div>
       </:body>
 
       <:footer>
-        <button class="btn btn-primary" disabled={{not this.canSubmit}} type="button" {{on "click" this.submit}}>
-          {{if this.busy (i18n "video_room.import.processing") (i18n "video_room.import.submit")}}
+        <button
+          class="btn btn-primary"
+          disabled={{not this.canSubmit}}
+          type="button"
+          {{on "click" this.submit}}
+        >
+          {{if
+            this.busy
+            (i18n "video_room.import.processing")
+            (i18n "video_room.import.submit")
+          }}
         </button>
       </:footer>
     </DModal>

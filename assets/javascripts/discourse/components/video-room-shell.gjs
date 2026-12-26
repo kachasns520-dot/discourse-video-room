@@ -15,6 +15,11 @@ import dAvatar from "discourse/ui-kit/helpers/d-avatar";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
+import {
+  fontScaleOf,
+  loadDanmakuPrefs,
+  saveDanmakuPrefs,
+} from "../lib/danmaku-prefs.js";
 import DanmakuSession from "../lib/danmaku-session.js";
 import {
   toggleBookmark,
@@ -64,6 +69,13 @@ export default class VideoRoomShell extends Component {
   @tracked area = 1;
   @tracked opacity = 100;
   @tracked speed = 100;
+  @tracked font = "medium";
+  @tracked showScroll = true;
+  @tracked showTop = true;
+  @tracked showBottom = true;
+  @tracked showColor = true;
+  @tracked keyword = "";
+  @tracked blockedUsers = [];
   @tracked liked = false;
   @tracked likeCount = 0;
   @tracked bookmarked = false;
@@ -92,7 +104,33 @@ export default class VideoRoomShell extends Component {
   constructor(owner, args) {
     super(owner, args);
     this.videoIndex = args.model?.initialVideo || 0;
+    const prefs = loadDanmakuPrefs();
+    this.opacity = prefs.opacity;
+    this.speed = prefs.speed;
+    this.area = prefs.area;
+    this.font = prefs.font;
+    this.showScroll = prefs.showScroll;
+    this.showTop = prefs.showTop;
+    this.showBottom = prefs.showBottom;
+    this.showColor = prefs.showColor;
+    this.keyword = prefs.keyword;
+    this.blockedUsers = prefs.blockedUsers;
     this.readPostState();
+  }
+
+  get maxOnscreen() {
+    return Number(this.siteSettings.video_room_danmaku_max_onscreen) || 0;
+  }
+
+  get filterPrefs() {
+    return {
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: this.blockedUsers,
+    };
   }
 
   get topics() {
@@ -233,6 +271,14 @@ export default class VideoRoomShell extends Component {
     ];
   }
 
+  get fontOptions() {
+    return [
+      { value: "small", label: i18n("video_room.font_small") },
+      { value: "medium", label: i18n("video_room.font_medium") },
+      { value: "large", label: i18n("video_room.font_large") },
+    ];
+  }
+
   // 只有站内视频（有 src）才由我们负责播放键；iframe 交给平台自己。
   get showCenterPlay() {
     return !!this.currentVideo?.src && this.paused;
@@ -261,21 +307,21 @@ export default class VideoRoomShell extends Component {
   }
 
   get danmakuMenuStyle() {
-    return (
+    return trustHTML(
       "left:" +
-      this.danmakuMenuAt.left +
-      "px;top:" +
-      this.danmakuMenuAt.top +
-      "px"
+        this.danmakuMenuAt.left +
+        "px;top:" +
+        this.danmakuMenuAt.top +
+        "px"
     );
   }
 
   get screenStyle() {
-    return `--vrp-aspect: ${this.aspect};`;
+    return trustHTML(`--vrp-aspect: ${this.aspect};`);
   }
 
   get dotStyle() {
-    return `background-color: ${this.color};`;
+    return trustHTML(`background-color: ${this.color};`);
   }
 
   // 分类不止一页：按 more_topics_url 接着取，拼到列表后面。
@@ -415,7 +461,12 @@ export default class VideoRoomShell extends Component {
   registerVideo(element) {
     this.detachVideo();
     this.video = element;
-    this.player = createPlayer(this.currentVideo, { videoElement: element });
+    this.player = createPlayer(this.currentVideo, {
+      videoElement: element,
+      onPlayBlocked: () => {
+        this.paused = true;
+      },
+    });
 
     const onPlay = () => {
       this.paused = false;
@@ -569,17 +620,26 @@ export default class VideoRoomShell extends Component {
   }
 
   @action
+  blockDanmakuUser(row) {
+    const username = row?.username;
+    if (!username) {
+      return;
+    }
+    if (!this.blockedUsers.includes(username)) {
+      this.blockedUsers = [...this.blockedUsers, username];
+    }
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+    this.closeDanmakuMenu();
+  }
+
+  @action
   registerLayer(element) {
     this.layerElement = element;
     this.layer?.destroy();
     this.layer = new DanmakuLayer(element);
     this.layer.onItemClick = this.openDanmakuMenu;
-    this.layer.setOptions({
-      area: this.area,
-      visible: this.danmakuOn,
-      opacity: this.opacity / 100,
-      speed: this.speed / 100,
-    });
+    this.#applyDanmakuPrefs();
     this.layer.setQueue(this.danmakuRows);
   }
 
@@ -819,7 +879,7 @@ export default class VideoRoomShell extends Component {
   }
 
   swatchStyle(value) {
-    return `background-color: ${value};`;
+    return trustHTML(`background-color: ${value};`);
   }
 
   @action
@@ -836,19 +896,46 @@ export default class VideoRoomShell extends Component {
   @action
   setOpacity(event) {
     this.opacity = Number(event.target.value);
-    this.layer?.setOptions({ opacity: this.opacity / 100 });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   @action
   setSpeed(event) {
     this.speed = Number(event.target.value);
-    this.layer?.setOptions({ speed: this.speed / 100 });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   @action
   setArea(value) {
     this.area = value;
-    this.layer?.setOptions({ area: value });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  setFont(value) {
+    this.font = value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  toggleType(name) {
+    if (!["showScroll", "showTop", "showBottom", "showColor"].includes(name)) {
+      return;
+    }
+    this[name] = !this[name];
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  updateKeyword(event) {
+    this.keyword = event.target.value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   @action
@@ -875,6 +962,33 @@ export default class VideoRoomShell extends Component {
     } finally {
       this.sending = false;
     }
+  }
+
+  #applyDanmakuPrefs() {
+    this.layer?.setOptions({
+      area: this.area,
+      visible: this.danmakuOn,
+      opacity: this.opacity / 100,
+      speed: this.speed / 100,
+      fontScale: fontScaleOf(this.font),
+      maxOnscreen: this.maxOnscreen,
+      filter: this.filterPrefs,
+    });
+  }
+
+  #saveDanmakuPrefs() {
+    saveDanmakuPrefs({
+      opacity: this.opacity,
+      speed: this.speed,
+      area: this.area,
+      font: this.font,
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: [...this.blockedUsers],
+    });
   }
 
   #ensureSession() {
@@ -943,7 +1057,6 @@ export default class VideoRoomShell extends Component {
                   授了它就会把整页带去 B 站。交叉源 + allow-same-origin 不会让它读到本站。 }}
                 <iframe
                   allow="autoplay; fullscreen *; picture-in-picture"
-                  allowfullscreen
                   class="vrp__frame"
                   frameborder="0"
                   sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"
@@ -1194,9 +1307,21 @@ export default class VideoRoomShell extends Component {
                     type="button"
                     {{on "click" this.showDanmakuDelete}}
                   >
-                    {{dIcon "trash-alt"}}<span>{{i18n
+                    {{dIcon "trash-can"}}<span>{{i18n
                         "video_room.remove"
                       }}</span>
+                  </button>
+                {{/if}}
+                {{#if this.selectedDanmaku.username}}
+                  <button
+                    class="vrp__dm-menu-action"
+                    type="button"
+                    {{on
+                      "click"
+                      (fn this.blockDanmakuUser this.selectedDanmaku)
+                    }}
+                  >
+                    {{dIcon "ban"}}<span>{{i18n "video_room.block_user"}}</span>
                   </button>
                 {{/if}}
                 <button
@@ -1290,6 +1415,57 @@ export default class VideoRoomShell extends Component {
                 </button>
               {{/each}}
             </div>
+
+            <div class="vrp__setting-row">
+              <span class="vrp__setting-name">{{i18n "video_room.font"}}</span>
+            </div>
+            <div class="vrp__area-btns">
+              {{#each this.fontOptions as |option|}}
+                <button
+                  class="vrp__area-btn
+                    {{if (eq option.value this.font) 'is-selected'}}"
+                  type="button"
+                  {{on "click" (fn this.setFont option.value)}}
+                >
+                  {{option.label}}
+                </button>
+              {{/each}}
+            </div>
+
+            <div class="vrp__setting-row">
+              <span class="vrp__setting-name">{{i18n
+                  "video_room.filter_title"
+                }}</span>
+            </div>
+            <div class="vrp__area-btns">
+              <button
+                class="vrp__area-btn {{if this.showScroll 'is-selected'}}"
+                type="button"
+                {{on "click" (fn this.toggleType "showScroll")}}
+              >{{i18n "video_room.filter_scroll"}}</button>
+              <button
+                class="vrp__area-btn {{if this.showTop 'is-selected'}}"
+                type="button"
+                {{on "click" (fn this.toggleType "showTop")}}
+              >{{i18n "video_room.filter_top"}}</button>
+              <button
+                class="vrp__area-btn {{if this.showBottom 'is-selected'}}"
+                type="button"
+                {{on "click" (fn this.toggleType "showBottom")}}
+              >{{i18n "video_room.filter_bottom"}}</button>
+              <button
+                class="vrp__area-btn {{if this.showColor 'is-selected'}}"
+                type="button"
+                {{on "click" (fn this.toggleType "showColor")}}
+              >{{i18n "video_room.filter_color"}}</button>
+            </div>
+            <input
+              class="vrp__slider vrp__keyword"
+              placeholder={{i18n "video_room.filter_keyword"}}
+              type="text"
+              value={{this.keyword}}
+              {{on "input" this.updateKeyword}}
+            />
           </div>
         {{/if}}
 

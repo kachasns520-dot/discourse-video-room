@@ -1,6 +1,7 @@
 import { service } from "@ember/service";
 import { ajax } from "discourse/lib/ajax";
 import DiscourseRoute from "discourse/routes/discourse";
+import { i18n } from "discourse-i18n";
 import categoryListUrl from "../lib/category-url.js";
 import mapTopics from "../lib/topic-list.js";
 
@@ -23,7 +24,7 @@ export default class VideoRoomImmersiveRoute extends DiscourseRoute {
   #previousSidebar;
 
   titleToken() {
-    return "视频";
+    return i18n("video_room.list_title");
   }
 
   async model(params) {
@@ -44,7 +45,10 @@ export default class VideoRoomImmersiveRoute extends DiscourseRoute {
     const data = await ajax(categoryListUrl(category), { data: { page: 0 } });
 
     return {
-      slides: mapTopics(data, { withExcerpt: true }),
+      slides: mapTopics(data, {
+        withExcerpt: true,
+        allowedHosts: this.siteSettings.video_room_allowed_video_hosts,
+      }),
       initialTopic,
       initialVideoIndex,
       moreUrl: data.topic_list?.more_topics_url || null,

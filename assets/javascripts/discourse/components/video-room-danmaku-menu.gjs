@@ -1,4 +1,3 @@
- 
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { on } from "@ember/modifier";
@@ -56,12 +55,13 @@ export default class VideoRoomDanmakuMenu extends Component {
     this.args.onDelete?.();
   }
 
+  @action
+  block() {
+    this.args.onBlock?.(this.args.row);
+  }
+
   <template>
-    <div
-      class="vr-immersive__dm-menu"
-      role="dialog"
-      style={{@style}}
-    >
+    <div class="vr-immersive__dm-menu" role="dialog" style={{@style}}>
       <div class="vr-immersive__dm-head">
         <span>{{dIcon "user"}}{{@row.username}}</span>
         <span class="vr-immersive__dm-time">{{this.timeText}}</span>
@@ -119,7 +119,16 @@ export default class VideoRoomDanmakuMenu extends Component {
               type="button"
               {{on "click" this.showDelete}}
             >
-              {{dIcon "trash-alt"}}<span>{{i18n "video_room.remove"}}</span>
+              {{dIcon "trash-can"}}<span>{{i18n "video_room.remove"}}</span>
+            </button>
+          {{/if}}
+          {{#if @row.username}}
+            <button
+              class="vr-immersive__dm-action"
+              type="button"
+              {{on "click" this.block}}
+            >
+              {{dIcon "ban"}}<span>{{i18n "video_room.block_user"}}</span>
             </button>
           {{/if}}
           <button

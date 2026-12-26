@@ -2,8 +2,8 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
-import { service } from "@ember/service";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
+import { service } from "@ember/service";
 import { i18n } from "discourse-i18n";
 
 /**
@@ -13,16 +13,17 @@ import { i18n } from "discourse-i18n";
  * 收起多少行读站点设置 video_room_post_expand_lines（默认 8 行）。
  */
 export default class VideoRoomPostMore extends Component {
-  @service siteSettings;
-
-  @tracked expanded = false;
-  @tracked overflow = false;
-
-  cooked = null;
-
   static shouldRender(args) {
     return (args.post || args.outletArgs?.post)?.post_number === 1;
   }
+
+  @service siteSettings;
+
+  @tracked expanded = false;
+
+  @tracked overflow = false;
+
+  cooked = null;
 
   get post() {
     return this.args.post || this.args.outletArgs?.post;
@@ -34,23 +35,20 @@ export default class VideoRoomPostMore extends Component {
   }
 
   get inVideoCategory() {
+    if (!this.siteSettings.video_room_enabled) {
+      return false;
+    }
     const configured = Number(this.siteSettings.video_room_category);
     const topic = this.post?.topic;
     const categoryId = Number(topic?.categoryId ?? topic?.category_id);
     return !!configured && configured === categoryId;
   }
 
-  #clamp(cooked, on) {
-    if (!cooked) {
-      return;
-    }
-    cooked.classList.toggle("kpv-post-clamped", on);
-    cooked.style.maxHeight = on ? `${this.lines * 1.6}em` : "";
-  }
-
   @action
   setup(element) {
-    const cooked = element?.closest(".post__contents")?.querySelector(".cooked");
+    const cooked = element
+      ?.closest(".post__contents")
+      ?.querySelector(".cooked");
     if (
       !cooked ||
       !cooked.classList.contains("cooked") ||
@@ -71,6 +69,14 @@ export default class VideoRoomPostMore extends Component {
   toggle() {
     this.expanded = !this.expanded;
     this.#clamp(this.cooked, !this.expanded);
+  }
+
+  #clamp(cooked, clamped) {
+    if (!cooked) {
+      return;
+    }
+    cooked.classList.toggle("kpv-post-clamped", clamped);
+    cooked.style.maxHeight = clamped ? `${this.lines * 1.6}em` : "";
   }
 
   <template>

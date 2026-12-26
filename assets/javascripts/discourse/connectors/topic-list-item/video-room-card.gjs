@@ -19,6 +19,9 @@ export default class VideoRoomCardConnector extends Component {
   @service topicTrackingState;
 
   get inVideoCategory() {
+    if (!this.siteSettings.video_room_enabled) {
+      return false;
+    }
     const target = Number(this.siteSettings.video_room_category);
     if (!target) {
       return false;

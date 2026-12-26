@@ -34,7 +34,8 @@ export function reportVideoDuration(topicId, element) {
   fetch(`/video-room/topic/${topicId}/duration`, {
     method: "POST",
     headers: {
-      "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content,
+      "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')
+        ?.content,
     },
     body: data,
     credentials: "same-origin",

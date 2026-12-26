@@ -57,6 +57,9 @@ class AddDanmakuSync < ActiveRecord::Migration[8.0]
       USING video_room_danmakus b
       WHERE a.id > b.id AND a.topic_id = b.topic_id AND a.video_index = b.video_index
         AND a.at_ms = b.at_ms AND a.body = b.body
+        AND a.style = b.style AND a.color = b.color
+        AND a.source_kind IS NOT DISTINCT FROM b.source_kind
+        AND a.source_video_id IS NOT DISTINCT FROM b.source_video_id
     SQL
 
     execute <<~SQL
@@ -65,8 +68,10 @@ class AddDanmakuSync < ActiveRecord::Migration[8.0]
       WHERE source_uid IS NULL
     SQL
 
-    add_index :video_room_danmakus, %i[topic_id source_video_id source_uid],
-              unique: true, where: "source_uid IS NOT NULL", name: "idx_vr_danmaku_source_uid"
+    unless index_exists?(:video_room_danmakus, name: "idx_vr_danmaku_source_uid")
+      add_index :video_room_danmakus, %i[topic_id source_video_id source_uid],
+                unique: true, where: "source_uid IS NOT NULL", name: "idx_vr_danmaku_source_uid"
+    end
   end
 
   def down

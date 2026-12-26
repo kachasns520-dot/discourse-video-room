@@ -12,8 +12,11 @@
  * 对外契约没变：tick / setQueue / setOptions / shoot / clear / destroy。
  */
 
+import { rowBlocked } from "./danmaku-prefs.js";
+
 const LINE_HEIGHT_RATIO = 1.4;
 const BASE_FONT_SIZE = 20;
+const FIXED_ROWS = 3;
 const DURATION_SEC = 8;
 const TOP_DURATION_SEC = 3;
 const SEEK_TOLERANCE_MS = 500;
@@ -21,18 +24,24 @@ const SEEK_TOLERANCE_MS = 500;
 const JUMP_BACKFILL_MS = 3000;
 // 外面 100ms 才 tick 一次；超过这个时间没 tick 就当成停了
 const PLAYING_WINDOW_MS = 600;
-// 不设同屏上限：用户发的每一条都要落到画面上，密度高时靠碰撞检测叠层，
-// 靠预渲染贴图 + DPR 封顶压住帧成本，不靠丢弹幕换帧率。
+// 同屏上限由 options.maxOnscreen 控制（0 = 不限），顶部 / 底部固定弹幕各最多 3 行；
+// 超出的这一轮先不画（弹幕列表里仍能找到）。
 
 export default class DanmakuLayer {
-  // neverDrop: 沉浸式用。轨道占满时不再丢弃，而是挑最早空出来的那条复用（允许重叠）。
-  constructor(element, { interactive = true, neverDrop = false } = {}) {
+  constructor(element, { interactive = true } = {}) {
     this.element = element;
-    this.neverDrop = neverDrop;
     this.host = element?.parentElement || element;
     this.interactive = interactive;
 
-    this.options = { opacity: 1, speed: 1, area: 1, visible: true };
+    this.options = {
+      opacity: 1,
+      speed: 1,
+      area: 1,
+      visible: true,
+      fontScale: 1,
+      maxOnscreen: 0,
+      filter: null,
+    };
     this.queue = [];
     this.cursor = 0;
     this.lastMs = null;
@@ -168,6 +177,10 @@ export default class DanmakuLayer {
       return null;
     }
 
+    if (!force && this.options.filter && rowBlocked(row, this.options.filter)) {
+      return null;
+    }
+
     // 身份：有 row.id 就用它，没有（自己刚发、服务器还没回）就用调用方给的临时键。
     // 同一条已经在画面上就不再画第二遍 —— 不论是 queue 重放、实时回执还是乐观绘制。
     const identity = row.id ? "row-" + row.id : key || null;
@@ -185,8 +198,14 @@ export default class DanmakuLayer {
       return identity;
     }
 
+    const maxOnscreen = this._maxOnscreen();
+    if (!force && maxOnscreen > 0 && this.active.length >= maxOnscreen) {
+      return null;
+    }
+
     const style = row.style || "scroll";
     const text = String(row.body);
+    const color = this._safeColor(row.color);
     const fontSize = this._fontSize();
     const ctx = this.ctx;
     ctx.save();
@@ -209,9 +228,10 @@ export default class DanmakuLayer {
       maxLife: duration,
     };
     // 用户自己刚发的：直接放最上面，不跟别人挤
-    const y = force
-      ? this._paddingTop() + cmt.height / 2
-      : this._placeY(cmt);
+    const y = force ? this._paddingTop() + cmt.height / 2 : this._placeY(cmt);
+    if (y === null) {
+      return null;
+    }
 
     // 预渲染：文字+描边只画一次，之后每帧只 drawImage。
     // 之前每帧对每条都 strokeText + fillText，弹幕一多主线程就被画字吃满。
@@ -230,7 +250,7 @@ export default class DanmakuLayer {
     bctx.lineWidth = 2;
     bctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
     bctx.strokeText(text, padX, bmpH / 2);
-    bctx.fillStyle = row.color || "#ffffff";
+    bctx.fillStyle = color;
     bctx.fillText(text, padX, bmpH / 2);
 
     const bullet = {
@@ -239,7 +259,7 @@ export default class DanmakuLayer {
       data: row,
       text,
       style,
-      color: row.color || "#ffffff",
+      color,
       fontSize,
       textWidth,
       y,
@@ -366,7 +386,24 @@ export default class DanmakuLayer {
   // 轨道
   _fontSize() {
     const scale = Math.min(1, Math.max(0.72, this.width / 900));
-    return Math.round(BASE_FONT_SIZE * scale);
+    const font = Math.min(
+      2,
+      Math.max(0.5, Number(this.options.fontScale) || 1)
+    );
+    return Math.round(BASE_FONT_SIZE * scale * font);
+  }
+
+  _maxOnscreen() {
+    const raw = Number(this.options.maxOnscreen) || 0;
+    if (raw <= 0) {
+      return 0;
+    }
+    return this.width > 0 && this.width < 480 ? Math.ceil(raw / 2) : raw;
+  }
+
+  _safeColor(value) {
+    const color = String(value || "").toLowerCase();
+    return /^#[0-9a-f]{6}$/.test(color) ? color : "#ffffff";
   }
 
   _font(style, fontSize) {
@@ -401,6 +438,21 @@ export default class DanmakuLayer {
       top,
       this.height * this.options.area - this._paddingBottom() - cmt.height / 2
     );
+
+    if (cmt.style !== "scroll") {
+      const step = cmt.height + 2;
+      for (let row = 0; row < FIXED_ROWS; row++) {
+        const slot =
+          cmt.style === "bottom" ? maxCenter - row * step : top + row * step;
+        if (slot < top - 0.5 || slot > maxCenter + 0.5) {
+          continue;
+        }
+        if (this._fits(slot, cmt)) {
+          return slot;
+        }
+      }
+      return null;
+    }
 
     const candidates = [cmt.style === "bottom" ? maxCenter : top];
     for (const bullet of this.active) {
@@ -497,6 +549,7 @@ export default class DanmakuLayer {
    *   - 页面在后台 → 不画（切回来的第一帧会自动恢复）
    * 这样静止状态下这一层是 0 draw call，不会跟视频本身的解码抢帧。
    */
+
   _startLoop() {
     if (this._raf) {
       return;
@@ -580,41 +633,41 @@ export default class DanmakuLayer {
           continue;
         }
         const y = this._yOf(b);
-      ctx.save();
-      ctx.globalAlpha = this.options.opacity * b.alpha;
+        ctx.save();
+        ctx.globalAlpha = this.options.opacity * b.alpha;
 
-      if (b === this.hoverBullet) {
-        const pad = 5;
-        const bx = b.x - pad;
-        const by = y - b.fontSize * 0.72;
-        const bw = b.textWidth + pad * 2;
-        const bh = b.fontSize * 1.44;
-        const r = 4;
-        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-        ctx.beginPath();
-        ctx.moveTo(bx + r, by);
-        ctx.lineTo(bx + bw - r, by);
-        ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
-        ctx.lineTo(bx + bw, by + bh - r);
-        ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
-        ctx.lineTo(bx + r, by + bh);
-        ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
-        ctx.lineTo(bx, by + r);
-        ctx.quadraticCurveTo(bx, by, bx + r, by);
-        ctx.closePath();
-        ctx.fill();
-      }
+        if (b === this.hoverBullet) {
+          const pad = 5;
+          const bx = b.x - pad;
+          const by = y - b.fontSize * 0.72;
+          const bw = b.textWidth + pad * 2;
+          const bh = b.fontSize * 1.44;
+          const r = 4;
+          ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+          ctx.beginPath();
+          ctx.moveTo(bx + r, by);
+          ctx.lineTo(bx + bw - r, by);
+          ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+          ctx.lineTo(bx + bw, by + bh - r);
+          ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+          ctx.lineTo(bx + r, by + bh);
+          ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+          ctx.lineTo(bx, by + r);
+          ctx.quadraticCurveTo(bx, by, bx + r, by);
+          ctx.closePath();
+          ctx.fill();
+        }
 
-      if (b.bitmap) {
-        ctx.drawImage(b.bitmap, b.x - b.padX, y - b.bmpH / 2, b.bmpW, b.bmpH);
-      } else {
-        ctx.font = this._font(b.style, b.fontSize);
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
-        ctx.strokeText(b.text, b.x, y);
-        ctx.fillStyle = b.color;
-        ctx.fillText(b.text, b.x, y);
-      }
-      ctx.restore();
+        if (b.bitmap) {
+          ctx.drawImage(b.bitmap, b.x - b.padX, y - b.bmpH / 2, b.bmpW, b.bmpH);
+        } else {
+          ctx.font = this._font(b.style, b.fontSize);
+          ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
+          ctx.strokeText(b.text, b.x, y);
+          ctx.fillStyle = b.color;
+          ctx.fillText(b.text, b.x, y);
+        }
+        ctx.restore();
       }
     }
   }
@@ -696,8 +749,4 @@ export default class DanmakuLayer {
     }
     return null;
   }
-}
-
-function now() {
-  return performance.now();
 }

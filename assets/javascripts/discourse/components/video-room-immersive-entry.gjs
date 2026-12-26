@@ -45,7 +45,11 @@ export default class VideoRoomImmersiveEntry extends Component {
   }
 
   get visible() {
-    return this.inVideoCategory && this.hasVideo;
+    return (
+      !!this.siteSettings.video_room_enabled &&
+      this.inVideoCategory &&
+      this.hasVideo
+    );
   }
 
   // 严格模式下模板里不能直接调 concat，地址在这里拼好。

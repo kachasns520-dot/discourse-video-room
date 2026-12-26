@@ -40,6 +40,10 @@ module ::VideoRoom
 
     model :topic
     policy :can_send
+    policy :valid_video_index
+    policy :at_ms_in_bounds
+    policy :within_video_capacity
+    policy :within_daily_capacity
     step :check_watched_words
     model :danmaku, :instantiate_danmaku
 
@@ -53,6 +57,35 @@ module ::VideoRoom
 
     def can_send(guardian:, topic:)
       Permissions.can_send?(guardian: guardian, topic: topic)
+    end
+
+    def valid_video_index(params:, topic:)
+      VideoBounds.valid_index?(topic, params.video_index.to_i)
+    end
+
+    def at_ms_in_bounds(params:, topic:)
+      at_ms = params.at_ms.to_i
+      at_ms >= 0 && at_ms <= VideoBounds.max_at_ms(topic, params.video_index.to_i)
+    end
+
+    # 单集总数上限（含已删除的行：它们仍占唯一索引，算进来才不会无限增长后再撞库）。
+    def within_video_capacity(params:, topic:)
+      limit = SiteSetting.video_room_danmaku_max_per_video.to_i
+      return true if limit <= 0
+
+      Danmaku.where(topic_id: topic.id, video_index: params.video_index.to_i).count < limit
+    end
+
+    # 同一用户 24 小时内在同一集的手动发送上限；导入（source_kind=bilibili）不计入。
+    def within_daily_capacity(params:, guardian:, topic:)
+      limit = SiteSetting.video_room_danmaku_daily_limit.to_i
+      user = guardian.user
+      return true if limit <= 0 || user.nil?
+
+      Danmaku.alive
+        .where(topic_id: topic.id, video_index: params.video_index.to_i, user_id: user.id, source_kind: nil)
+        .where("created_at > ?", 1.day.ago)
+        .count < limit
     end
 
     # 屏蔽词直接拦在这里；需要审核的记下来，后面存成待审。
@@ -80,34 +113,40 @@ module ::VideoRoom
     end
 
     def persist(danmaku:)
-      danmaku.save!
+      Danmaku.transaction do
+        danmaku.save!
 
-      # 待审的那批不推、也不进公开列表，但要进官方的 /review 队列，
-      # 否则员工既看不到也没法放行，等于静默吞掉。
-      if danmaku.pending_review
-        reviewable =
-          ReviewableVideoRoomDanmaku.needs_review!(
-            topic: danmaku.topic,
-            created_by: Discourse.system_user,
-            target: danmaku,
-            target_created_by: danmaku.user,
-            reviewable_by_moderator: true,
-            potential_spam: false,
-            payload: {
-              "danmaku_body" => danmaku.body,
-              "reason" => "watched_word_requires_approval",
-            },
-          )
-        reviewable.add_score(
-          Discourse.system_user,
-          ReviewableScore.types[:needs_approval],
-          reason: nil,
-          force_review: true,
-        )
-        return
+        # 待审的那批不推、也不进公开列表，但要进官方的 /review 队列，
+        # 否则员工既看不到也没法放行，等于静默吞掉。
+        # 和落库在同一个事务里：审核项建不起来时弹幕一起回滚，
+        # 不会留下一条 pending_review 却没有任何审核项的“幽灵弹幕”。
+        create_reviewable(danmaku) if danmaku.pending_review
       end
 
-      self.class.publish_public(danmaku)
+      self.class.publish_public(danmaku) unless danmaku.pending_review
+    end
+
+    def create_reviewable(danmaku)
+      reviewable =
+        ReviewableVideoRoomDanmaku.needs_review!(
+          topic: danmaku.topic,
+          created_by: Discourse.system_user,
+          target: danmaku,
+          target_created_by: danmaku.user,
+          reviewable_by_moderator: true,
+          potential_spam: false,
+          payload: {
+            "danmaku_body" => danmaku.body,
+            "reason" => "watched_word_requires_approval",
+          },
+        )
+      reviewable.add_score(
+        Discourse.system_user,
+        ReviewableScore.types[:needs_approval],
+        reason: nil,
+        force_review: true,
+      )
+      reviewable
     end
 
     # 审核放行之后要把这条推给在线的人，和刚发出去时同一路。

@@ -1,0 +1,58 @@
+# Changelog
+
+## 1.0.0 — 2026-12-26
+
+首个正式版。相对 0.4.0 的主要变化：
+
+### 后台可配置的弹幕上限
+
+- 新增 `video_room_danmaku_max_per_video`（默认 50000，0 = 不限）：单集弹幕总上限，
+  用户发送与 B 站导入都会检查；到顶后拒绝新弹幕、导入自动截断。
+- 新增 `video_room_danmaku_daily_limit`（默认 500，0 = 不限）：同一用户 24 小时内
+  在同一集的手动发送上限；B 站导入的行不计入。
+- 新增 `video_room_danmaku_max_onscreen`（默认 200，0 = 不限）：同屏最多显示的弹幕数，
+  只影响显示不删弹幕；手机窄屏（< 480px）自动折半。
+- 补齐 `video_room_danmaku_import_rate_limit`、`video_room_post_expand_lines` 的中英文设置说明。
+
+### 弹幕展示
+
+- 滚动弹幕超过同屏上限时不再叠字；顶部 / 底部固定弹幕最多各 3 行。
+- 桌面双栏、视频内页、手机沉浸式三处都支持：不透明度、速度、显示区域、字号（小 / 中 / 大），
+  并记住在每个观众自己的浏览器里。
+- 观众端屏蔽：按类型（滚动 / 顶部 / 底部 / 彩色）、关键词、发送者；弹幕菜单里可一键屏蔽发送者。
+- 弹幕文本始终按纯文本渲染，颜色只接受 `#rrggbb`。
+
+### 安全与健壮性
+
+- 新增 `VideoRoom::SafeHttp`：对外下载统一做协议 / 主机白名单校验、DNS 解析后拦截内网与
+  元数据地址（127/8、10/8、172.16/12、192.168/16、169.254/16、100.64/10、IPv6 回环等）、
+  禁止重定向、流式大小上限、图片魔数校验。封面抓取与 B 站弹幕请求全部改走它。
+- 服务端解析分集与封面时强制执行 `video_room_allowed_video_hosts` 白名单；前端消费服务端分集时
+  走同一份白名单，内网 / 未授权外链不会被渲染成 `<video>` 或 `<img>`。
+- 发送弹幕校验 `video_index` 存在、`at_ms` 不超过视频长度；弹幕与审核项在同一事务里创建。
+- 举报原因只接受预设值；审核项 `type_source` 固定为插件名，修复 /review 偶发 translation missing。
+- 同步任务与调度器遵守插件总开关；B 站连续失败熔断 10 分钟；分段请求数量与单次总时长封顶；
+  同步记录 30 天自动清理；删帖时正确清理订阅对应的同步记录；迁移补全可重入守卫。
+- 注册 `frame_src` / `media_src` 的 CSP 扩展（当前核心忽略，为未来版本准备）；三处播放器 iframe
+  统一 `sandbox` 并去掉多余的 `allowfullscreen`。
+- iOS Safari 自动播放被拒时不再静默：沉浸式显示「点击播放」。
+
+### 本地化与界面
+
+- 补齐审核队列缺失的 `review_label` / `review_topic` / `review_author` 与 zh_CN 的 `import.bad_bv`、
+  `new_danmaku.one`；清除 `B站`、`视频` 等硬编码。
+- 深色模式：桌面右栏 / 弹幕面板 / 卡片改用 Discourse 主题变量；视频舞台黑色统一为
+  `rgb(var(--always-black-rgb))`，不再散落写死 `#fff` / `#000`。
+- 右侧互动栏 / 顶栏补齐安全区适配。
+
+### 修复
+
+- 修复 B 站弹幕重导时「更新也被算成新增」导致同步空跑计数不涨、自动停止失效的问题；
+  重导保留本地的 `created_at` 与 `user_id`。
+- 修复 0.4.0 遗留的 `topic-player.gjs` 整文件 CRLF 与 ESLint / Stylelint / Prettier 问题。
+- 修复已过时的 `danmaku-data` 重试用例与无法运行的沉浸式 acceptance 用例。
+
+### 开发与发版
+
+- CI 复用的 `discourse/.github` 工作流固定到 commit SHA。
+- RSpec、QUnit、RuboCop、ESLint、Stylelint、Prettier 全部归零。

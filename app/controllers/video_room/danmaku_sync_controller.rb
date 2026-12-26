@@ -5,6 +5,7 @@ module ::VideoRoom
     MAX_PAGE = 1_000
 
     requires_plugin VideoRoom::PLUGIN_NAME
+    before_action :ensure_enabled
     before_action :ensure_logged_in
     before_action :ensure_staff
     before_action :find_topic
@@ -57,6 +58,10 @@ module ::VideoRoom
     end
 
     private
+
+    def ensure_enabled
+      raise Discourse::NotFound unless SiteSetting.video_room_enabled && SiteSetting.video_room_danmaku_enabled
+    end
 
     def find_topic
       @topic = ::Topic.find_by(id: params[:topic_id])

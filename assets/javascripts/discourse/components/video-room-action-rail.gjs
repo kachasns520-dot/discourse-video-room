@@ -13,7 +13,7 @@ import { i18n } from "discourse-i18n";
  *
  * 按钮顺序照 LightSNS 的实测版式：头像+关注 / 喜欢 / 评论 / 收藏 / 分享 / 弹幕。
  */
-<template>
+export default <template>
   <div class="vr-immersive__actions {{if @ready '' 'is-loading'}}">
     {{#if @author}}
       <div class="vr-immersive__avatar-wrap">
@@ -48,7 +48,11 @@ import { i18n } from "discourse-i18n";
       {{on "click" @onComments}}
     >
       {{dIcon "comment"}}
-      <span>{{if @commentCount @commentCount (i18n "video_room.comment")}}</span>
+      <span>{{if
+          @commentCount
+          @commentCount
+          (i18n "video_room.comment")
+        }}</span>
     </button>
 
     <button
@@ -80,7 +84,11 @@ import { i18n } from "discourse-i18n";
         {{on "click" @onDanmaku}}
       >
         {{dIcon "comment-dots"}}
-        <span>{{if @danmakuCount @danmakuCount (i18n "video_room.danmaku")}}</span>
+        <span>{{if
+            @danmakuCount
+            @danmakuCount
+            (i18n "video_room.danmaku")
+          }}</span>
       </button>
     {{/if}}
   </div>

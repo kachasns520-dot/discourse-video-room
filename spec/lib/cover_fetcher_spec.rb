@@ -112,18 +112,46 @@ RSpec.describe VideoRoom::CoverFetcher do
     end
 
     # 回归：B 站图片 CDN 带 Referer 返回 403，下载这一步必须不带。
-    it "下载图片时不发 Referer" do
+    it "下载图片时不发 Referer，并走安全下载器与域名白名单" do
       fetcher = described_class.new(nil)
+      image = "\xFF\xD8\xFF".b + ("x" * 2048)
       captured = nil
-      allow(fetcher).to receive(:request) do |_url, options|
+      allow(VideoRoom::SafeHttp).to receive(:get) do |_url, **options|
         captured = options
-        Net::HTTPOK.new("1.1", "200", "OK")
+        VideoRoom::SafeHttp::Response.new(
+          status: 200,
+          content_type: "image/jpeg",
+          content_encoding: nil,
+          body: image,
+        )
       end
-      allow_any_instance_of(Net::HTTPOK).to receive(:body).and_return("x" * 2048)
 
-      fetcher.send(:http_get_binary, "https://i0.hdslb.com/bfs/a.jpg")
-
+      expect(fetcher.send(:http_get_binary, "https://i0.hdslb.com/bfs/a.jpg")).to eq(image)
+      expect(captured[:allowed_hosts]).to include("hdslb.com")
       expect(captured[:referer]).to be_nil
+      expect(captured[:max_bytes]).to eq(described_class::MAX_BYTES)
+    end
+
+    it "下载内容不是图片（没有图片魔数）时不保存" do
+      fetcher = described_class.new(nil)
+      html = "<html>" + ("x" * 2048)
+      allow(VideoRoom::SafeHttp).to receive(:get).and_return(
+        VideoRoom::SafeHttp::Response.new(
+          status: 200,
+          content_type: "text/html",
+          content_encoding: nil,
+          body: html,
+        ),
+      )
+
+      expect(fetcher.send(:http_get_binary, "https://i0.hdslb.com/x.jpg")).to be_nil
+    end
+
+    it "内网地址不会被请求（安全下载器拦截）" do
+      fetcher = described_class.new(nil)
+
+      expect(fetcher.send(:http_get_binary, "http://169.254.169.254/latest/meta-data/")).to be_nil
+      expect(fetcher.send(:http_get, "http://127.0.0.1:9/x", ua: "ua")).to be_nil
     end
   end
 end

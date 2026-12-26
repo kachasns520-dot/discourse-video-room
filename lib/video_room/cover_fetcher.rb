@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "net/http"
 require "tempfile"
 
 module ::VideoRoom
@@ -25,6 +24,9 @@ module ::VideoRoom
 
     TIMEOUTS = { open: 3, read: 6 }.freeze
     MAX_BYTES = 8.megabytes
+    MAX_TEXT_BYTES = 4.megabytes
+    ALLOWED_API_HOSTS = %w[api.bilibili.com m.bilibili.com].freeze
+    ALLOWED_IMAGE_HOSTS = %w[hdslb.com biliimg.com ytimg.com].freeze
 
     def self.fetch!(meta)
       new(meta).fetch!
@@ -224,11 +226,9 @@ module ::VideoRoom
     end
 
     def http_get(url, ua:)
-      res = request(url, ua: ua)
-      return nil unless res.is_a?(Net::HTTPSuccess)
-
-      res.body.to_s
-    rescue StandardError
+      res = SafeHttp.get(url, ua: ua, allowed_hosts: ALLOWED_API_HOSTS, max_bytes: MAX_TEXT_BYTES, timeout: TIMEOUTS)
+      res.ok? ? res.body.to_s : nil
+    rescue SafeHttp::Error
       nil
     end
 
@@ -241,29 +241,23 @@ module ::VideoRoom
       #
       # 所以下载图片这一步一个 Referer 都不能带：带上就被 403，
       # 之前封面一直补不上、只能人工跑一遍脚本，根因就是这里。
-      res = request(url, ua: MOBILE_UA, referer: nil)
-      return nil unless res.is_a?(Net::HTTPSuccess)
+      res = SafeHttp.get(url, ua: MOBILE_UA, allowed_hosts: ALLOWED_IMAGE_HOSTS, max_bytes: MAX_BYTES, timeout: TIMEOUTS)
+      return nil unless res.ok?
 
       body = res.body.to_s
-      return nil if body.bytesize > MAX_BYTES
       return nil if body.bytesize < 1024
+      return nil unless image_body?(body)
 
       body
-    rescue StandardError
+    rescue SafeHttp::Error
       nil
     end
 
-    def request(url, ua:, referer: nil)
-      uri = URI(url)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
-      http.open_timeout = TIMEOUTS[:open]
-      http.read_timeout = TIMEOUTS[:read]
-
-      req = Net::HTTP::Get.new(uri)
-      req["User-Agent"] = ua
-      req["Referer"] = referer if referer
-      http.request(req)
+    # 只接受常见图片格式的魔数，防止把 HTML/脚本当 .jpg 存进 uploads。
+    def image_body?(body)
+      head = body.b.byteslice(0, 12).to_s
+      head.start_with?("\xFF\xD8\xFF".b, "\x89PNG\r\n\x1A\n".b, "GIF87a".b, "GIF89a".b) ||
+        (head.start_with?("RIFF".b) && head.byteslice(8, 4) == "WEBP".b)
     end
   end
 end

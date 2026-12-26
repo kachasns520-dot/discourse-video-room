@@ -31,7 +31,10 @@ module("Unit | Lib | video-sources", function () {
     const found = videoSources(html);
     assert.strictEqual(found.length, 1, "one bilibili video");
     assert.strictEqual(found[0].kind, "bilibili");
-    assert.true(found[0].embed.includes("BV1aUsH6jEAV"), "embed carries the bvid");
+    assert.true(
+      found[0].embed.includes("BV1aUsH6jEAV"),
+      "embed carries the bvid"
+    );
     assert.strictEqual(found[0].title, "Cat video", "site suffix removed");
   });
 
@@ -53,17 +56,48 @@ module("Unit | Lib | video-sources", function () {
 
 module("Unit | Lib | video-sources allowlist", function () {
   test("external file nodes require an exact allowed host, embeds are unaffected", function (assert) {
-    const html = '<video src="https://media.example.com/a.m3u8"></video><div class="video-placeholder-container" data-video-src="https://other.example.com/a.mp4"></div><a href="https://www.bilibili.com/video/BV1aUsH6jEAV/">bili</a>';
-    assert.deepEqual(videoSources(html).map((r) => r.kind), ["bilibili"]);
-    assert.deepEqual(videoSources(html, "media.example.com").map((r) => r.kind), ["file", "bilibili"]);
-    assert.strictEqual(videoSources(html, "example.com").length, 1, "parent domain is not an implicit wildcard");
+    const html =
+      '<video src="https://media.example.com/a.m3u8"></video><div class="video-placeholder-container" data-video-src="https://other.example.com/a.mp4"></div><a href="https://www.bilibili.com/video/BV1aUsH6jEAV/">bili</a>';
+    assert.deepEqual(
+      videoSources(html).map((r) => r.kind),
+      ["bilibili"]
+    );
+    assert.deepEqual(
+      videoSources(html, "media.example.com").map((r) => r.kind),
+      ["file", "bilibili"]
+    );
+    assert.strictEqual(
+      videoSources(html, "example.com").length,
+      1,
+      "parent domain is not an implicit wildcard"
+    );
   });
 
   test("schemes and credentials cannot bypass the host allowlist", function (assert) {
-    for (const src of ["java" + "script:alert(1)", "data:video/mp4,x", "https://user@media.example.com/a.mp4", "https://media.example.com.evil/a.mp4"]) {
-      assert.strictEqual(videoSources(`<video src="${src}"></video>`, "media.example.com").length, 0, src);
+    for (const src of [
+      "java" + "script:alert(1)",
+      "data:video/mp4,x",
+      "https://user@media.example.com/a.mp4",
+      "https://media.example.com.evil/a.mp4",
+    ]) {
+      assert.strictEqual(
+        videoSources(`<video src="${src}"></video>`, "media.example.com")
+          .length,
+        0,
+        src
+      );
     }
-    assert.strictEqual(videoSources('<video src="https://MEDIA.example.com.:8443/a.mp4"></video>', "media.example.com").length, 1);
-    assert.strictEqual(videoSources('<video src="/uploads/a.mp4"></video>').length, 1, "same-origin files need no external permission");
+    assert.strictEqual(
+      videoSources(
+        '<video src="https://MEDIA.example.com.:8443/a.mp4"></video>',
+        "media.example.com"
+      ).length,
+      1
+    );
+    assert.strictEqual(
+      videoSources('<video src="/uploads/a.mp4"></video>').length,
+      1,
+      "same-origin files need no external permission"
+    );
   });
 });

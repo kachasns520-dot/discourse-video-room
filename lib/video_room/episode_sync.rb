@@ -59,7 +59,10 @@ module ::VideoRoom
 
       doc = Nokogiri::HTML5.fragment(@cooked)
       rows = collect(doc)
-      return if rows.empty?
+      if rows.empty?
+        ::VideoRoom::Episode.where(topic_id: @topic.id).delete_all
+        return
+      end
 
       # 先记下已经抓到的封面/时长，重新解析时不能把它们冲掉
       existing =
@@ -232,12 +235,16 @@ module ::VideoRoom
       if src.blank? || !MEDIA_FILE.match?(src.split(/[?#]/).first.to_s)
         return nil
       end
+      return nil unless ::VideoRoom::VideoHosts.allowed_media_url?(src)
+
+      poster = node["poster"].presence
+      poster = nil unless poster.nil? || ::VideoRoom::VideoHosts.allowed_cover_url?(poster)
 
       {
         kind: "file",
         video_id: src,
         title: node["title"].presence,
-        cover: node["poster"].presence,
+        cover: poster,
       }
     end
 

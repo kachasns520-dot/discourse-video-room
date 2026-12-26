@@ -1,5 +1,11 @@
 en:
   js:
+    review:
+      types:
+        reviewable_video_room_danmaku:
+          title: "Reported danmaku"
+          noun: "danmaku"
+
     video_room:
       import:
         open: "Import Bilibili danmaku"
@@ -126,3 +132,22 @@ en:
       open_room: "Full screen"
       detail: "Video details"
       more_videos: "More videos"
+      platform_bilibili: "Bilibili"
+      platform_youtube: "YouTube"
+      review_label: "Reported danmaku"
+      review_topic: "Topic"
+      review_author: "Danmaku author"
+      font: "Font size"
+      font_small: "Small"
+      font_medium: "Medium"
+      font_large: "Large"
+      filter_title: "Filters"
+      filter_scroll: "Scroll"
+      filter_top: "Top"
+      filter_bottom: "Bottom"
+      filter_color: "Colour"
+      filter_keyword: "Keywords (comma separated)"
+      block_user: "Block this sender"
+      danmaku_more: "More settings"
+      bv_placeholder: "BV1..."
+      tap_to_play: "Tap to play"

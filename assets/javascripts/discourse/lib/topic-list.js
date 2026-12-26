@@ -1,3 +1,5 @@
+import { allowedFileUrl } from "./video-sources.js";
+
 /**
  * 分类列表 → 视频房间要的那几条字段。
  *
@@ -48,56 +50,87 @@ function mediaSrc(value) {
  * 字段名对齐 videoSources 的输出（kind / videoId / title / cover / src / embed），
  * 这样合集抽屉与换集只认一套结构，不用判断数据是从正文解析来的还是接口给的。
  */
-export function mapEpisodes(list) {
+function safeCover(value, allowedHosts) {
+  const url = coverUrl(value);
+  if (!url) {
+    return null;
+  }
+  return allowedFileUrl(url, allowedHosts) ? url : null;
+}
+
+export function mapEpisodes(list, allowedHosts = "") {
   if (!Array.isArray(list)) {
     return [];
   }
-  const base =
-    typeof window !== "undefined" ? window.location.origin : "";
+  const base = typeof window !== "undefined" ? window.location.origin : "";
 
-  return list.map((episode) => {
-    const kind = episode.kind;
-    let embed = null;
-    if (kind === "youtube" && episode.video_id) {
-      embed =
-        "https://www.youtube-nocookie.com/embed/" +
-        episode.video_id +
-        "?rel=0&enablejsapi=1&origin=" +
-        encodeURIComponent(base);
-    } else if (kind === "bilibili" && episode.video_id) {
-      const param = String(episode.video_id).startsWith("av")
-        ? "aid=" + String(episode.video_id).slice(2)
-        : "bvid=" + episode.video_id;
-      embed =
-        "https://player.bilibili.com/player.html?" + param + "&autoplay=0";
-    }
+  return list
+    .map((episode) => {
+      const kind = episode.kind;
+      let embed = null;
+      if (kind === "youtube" && episode.video_id) {
+        embed =
+          "https://www.youtube-nocookie.com/embed/" +
+          episode.video_id +
+          "?rel=0&enablejsapi=1&origin=" +
+          encodeURIComponent(base);
+      } else if (kind === "bilibili" && episode.video_id) {
+        const param = String(episode.video_id).startsWith("av")
+          ? "aid=" + String(episode.video_id).slice(2)
+          : "bvid=" + episode.video_id;
+        embed =
+          "https://player.bilibili.com/player.html?" + param + "&autoplay=0";
+      }
 
-    return {
-      kind,
-      // 站内视频：video_id 存的就是播放地址（服务端按同一套判据解析出来的），
-      // 直接当 src 用；跨域源 videoId 是平台自身的号，走 embed。
-      videoId: kind === "file" ? null : episode.video_id,
-      title: episode.title || null,
-      // 封面走同一个归一化：站内 uploads 换成本站 origin，站外原样保留
-      cover: coverUrl(episode.cover),
-      duration: episode.duration_seconds ?? null,
-      src: kind === "file" ? mediaSrc(episode.video_id) : null,
-      embed,
-    };
-  });
+      let src = null;
+      if (kind === "file") {
+        src = mediaSrc(episode.video_id);
+        // 和旧的前端解析路径共用同一份外链白名单：服务端解析漏掉的
+        // 内网/外站地址，到了浏览器这一层也要拦下来。
+        if (!src || !allowedFileUrl(src, allowedHosts)) {
+          return null;
+        }
+      }
+
+      const cover =
+        kind === "file"
+          ? safeCover(episode.cover, allowedHosts)
+          : coverUrl(episode.cover);
+
+      return {
+        kind,
+        // 站内视频：video_id 存的就是播放地址（服务端按同一套判据解析出来的），
+        // 直接当 src 用；跨域源 videoId 是平台自身的号，走 embed。
+        videoId: kind === "file" ? null : episode.video_id,
+        title: episode.title || null,
+        cover,
+        duration: episode.duration_seconds ?? null,
+        src,
+        embed,
+      };
+    })
+    .filter(Boolean);
 }
 
 /**
  * @param {object} payload /c/<id>.json 的返回
  * @param {{withExcerpt?: boolean}} options 沉浸式要多带正文与作者，右栏列表不需要
  */
-export default function mapTopics(payload, { withExcerpt = false } = {}) {
+export default function mapTopics(
+  payload,
+  { withExcerpt = false, allowedHosts = "" } = {}
+) {
   const users = new Map((payload?.users || []).map((user) => [user.id, user]));
 
   return (payload?.topic_list?.topics || []).map((topic) => {
     const poster = topic.posters?.[0];
     const user = poster ? users.get(poster.user_id) : null;
-    const episodes = mapEpisodes(topic.video_room_episodes);
+    const episodes = mapEpisodes(topic.video_room_episodes, allowedHosts);
+    const meta = topic.video_room_meta;
+    const cover =
+      meta?.kind === "file"
+        ? safeCover(meta.cover_url, allowedHosts)
+        : coverUrl(meta?.cover_url || topic.image_url);
     const base = {
       id: topic.id,
       slug: topic.slug,
@@ -105,7 +138,7 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
       // 封面优先读插件抓的（video_room_meta.cover_url），
       // 核心的 image_url 只作回退：视频帖的封面不是首楼图片，
       // 是 B 站接口 / YouTube 固定地址那张。
-      cover: coverUrl(topic.video_room_meta?.cover_url || topic.image_url),
+      cover,
       views: topic.views || 0,
       // 服务端按集整理好的那份（带标题与封面）。列表里就带上，
       // 沉浸式切屏时合集入口能立刻显示「1/4」，不用等 /t/<id>.json。
@@ -119,7 +152,9 @@ export default function mapTopics(payload, { withExcerpt = false } = {}) {
         // 时长优先读本插件自己的字段（video_room_meta.duration_seconds），
         // 老字段只作为过渡期的回退。
         duration:
-          topic.video_room_meta?.duration_seconds ?? topic.kpann_duration ?? null,
+          topic.video_room_meta?.duration_seconds ??
+          topic.kpann_duration ??
+          null,
       };
     }
 

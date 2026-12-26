@@ -31,10 +31,12 @@ function isHlsSource(src) {
 
 /** 站内 <video>，含站内上传与 m3u8。 */
 export class FilePlayer {
-  constructor(video, { onEnded } = {}) {
+  constructor(video, { onEnded, onPlayBlocked } = {}) {
     this.video = video;
     this.kind = "file";
     this.seekable = true;
+    this.onPlayBlocked = onPlayBlocked || null;
+    this.playBlocked = false;
     // 一集播完的回调。站内 <video> 自己会发 ended，直接挂上就行。
     this.endedHandler = onEnded ? () => onEnded() : null;
     if (this.endedHandler) {
@@ -78,7 +80,26 @@ export class FilePlayer {
   }
 
   play() {
-    this.video?.play?.();
+    const video = this.video;
+    if (!video) {
+      return Promise.resolve();
+    }
+    try {
+      const result = video.play?.();
+      if (result && typeof result.then === "function") {
+        return result.then(
+          () => {
+            this.playBlocked = false;
+          },
+          () => this.#markBlocked()
+        );
+      }
+      this.playBlocked = false;
+      return Promise.resolve();
+    } catch {
+      this.#markBlocked();
+      return Promise.resolve();
+    }
   }
 
   pause() {
@@ -99,6 +120,11 @@ export class FilePlayer {
     this.hls?.destroy?.();
     this.hls = null;
     this.video = null;
+  }
+
+  #markBlocked() {
+    this.playBlocked = true;
+    this.onPlayBlocked?.();
   }
 
   // Chrome 对 m3u8 的 canPlayType 返回 "maybe" 但实际播不了，
@@ -242,7 +268,10 @@ export function createPlayer(video, elements) {
         : null;
     default:
       return elements.videoElement
-        ? new FilePlayer(elements.videoElement, { onEnded })
+        ? new FilePlayer(elements.videoElement, {
+            onEnded,
+            onPlayBlocked: elements.onPlayBlocked,
+          })
         : null;
   }
 }

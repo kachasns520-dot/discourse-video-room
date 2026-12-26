@@ -60,7 +60,7 @@ export default class VideoRoomListCard extends Component {
   get duration() {
     const seconds = Number(
       this.topic?.video_room_meta?.duration_seconds ??
-        this.topic?.kpann_duration,
+        this.topic?.kpann_duration
     );
     if (!seconds || seconds <= 0) {
       return null;
@@ -88,9 +88,7 @@ export default class VideoRoomListCard extends Component {
     // 核心的 topic.fancyTitle 是已经转义好的安全 HTML（&lsquo; &mdash; 这些），
     // 核心自己用 {{~trustHTML @topic.fancyTitle~}} 渲染。
     // 这里直接插值会把实体原样显示成文字。
-    return trustHTML(
-      this.topic?.fancy_title || this.topic?.title || ""
-    );
+    return trustHTML(this.topic?.fancy_title || this.topic?.title || "");
   }
 
   // 未读：核心在行上打 unread。只用来加一个 6px 呼吸点与标题字重，

@@ -77,6 +77,17 @@ RSpec.describe "VideoRoom 弹幕安全检查" do
       post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json", params: { reason: "spam" }
       expect(response.status).to eq(200)
     end
+
+    it "举报原因只接受预设值，其余输入落到默认值" do
+      danmaku = make_danmaku(topic: topic, user: other)
+
+      sign_in(user)
+      post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json",
+           params: { reason: "<script>alert(1)</script>" }
+
+      expect(response.status).to eq(200)
+      expect(ReviewableVideoRoomDanmaku.last.payload["reason"]).to eq("inappropriate")
+    end
   end
 
   describe "内容审核" do

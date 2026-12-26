@@ -22,6 +22,14 @@ module ::VideoRoom
     UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
     MAX_ENTRIES = 20_000
     SEGMENT_SECONDS = 360
+    MAX_SEGMENTS = 40
+    SEGMENT_BUDGET_SECONDS = 45
+    MAX_RESPONSE_BYTES = 16.megabytes
+    MAX_INFLATED_BYTES = 64.megabytes
+    ALLOWED_HOSTS = %w[api.bilibili.com comment.bilibili.com].freeze
+    CIRCUIT_KEY = "video_room:bilibili_danmaku_failures"
+    CIRCUIT_THRESHOLD = 10
+    CIRCUIT_COOLDOWN = 10.minutes.to_i
     STYLE_BOTTOM = 2
     STYLE_TOP = 1
     STYLE_SCROLL = 0
@@ -55,15 +63,22 @@ module ::VideoRoom
       return [] if info[:cid].blank? || info[:duration].to_i <= 0
 
       count = [(info[:duration].to_i + SEGMENT_SECONDS - 1) / SEGMENT_SECONDS, 1].max
-      (1..count).flat_map do |index|
-        body = get("#{SEGMENT_API}?type=1&oid=#{info[:cid]}&segment_index=#{index}")
-        parse_segment(body)
-      rescue FetchError => e
-        Rails.logger.warn(
-          "[video-room] bilibili segment #{index} failed for cid #{info[:cid]}: #{e.message}",
-        )
-        []
+      count = [count, MAX_SEGMENTS].min
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SEGMENT_BUDGET_SECONDS
+      rows = []
+      (1..count).each do |index|
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+        begin
+          body = get("#{SEGMENT_API}?type=1&oid=#{info[:cid]}&segment_index=#{index}")
+          rows.concat(parse_segment(body))
+        rescue FetchError => e
+          Rails.logger.warn(
+            "[video-room] bilibili segment #{index} failed for cid #{info[:cid]}: #{e.message}",
+          )
+        end
       end
+      rows
     end
 
     def self.merge_entries(*groups)
@@ -190,37 +205,82 @@ module ::VideoRoom
       format("#%06x", decimal.to_i & 0xFFFFFF)
     end
 
+    def self.circuit_open?
+      data = Discourse.cache.read(CIRCUIT_KEY)
+      return false unless data.is_a?(Hash)
+
+      data["count"].to_i >= CIRCUIT_THRESHOLD && Time.zone.now.to_i - data["at"].to_i < CIRCUIT_COOLDOWN
+    rescue StandardError
+      false
+    end
+
+    def self.record_failure!
+      data = Discourse.cache.read(CIRCUIT_KEY)
+      count = data.is_a?(Hash) ? data["count"].to_i + 1 : 1
+      Discourse.cache.write(CIRCUIT_KEY, { "count" => count, "at" => Time.zone.now.to_i }, expires_in: CIRCUIT_COOLDOWN)
+    rescue StandardError
+      nil
+    end
+
+    def self.reset_circuit!
+      Discourse.cache.delete(CIRCUIT_KEY)
+    rescue StandardError
+      nil
+    end
+
     def self.get(url)
-      uri = URI(url)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
-      http.open_timeout = 8
-      http.read_timeout = 20
-      request = Net::HTTP::Get.new(uri)
-      request["User-Agent"] = UA
-      request["Accept-Encoding"] = "gzip, deflate"
-      response = http.request(request)
-      unless response.is_a?(Net::HTTPSuccess)
-        raise FetchError.new("bilibili HTTP #{response.code}", http_status: response.code.to_i)
+      res =
+        SafeHttp.get(
+          url,
+          ua: UA,
+          allowed_hosts: ALLOWED_HOSTS,
+          max_bytes: MAX_RESPONSE_BYTES,
+          timeout: { open: 8, read: 20 },
+          accept_encoding: "gzip, deflate",
+        )
+      unless res.ok?
+        record_failure!
+        raise FetchError.new("bilibili HTTP #{res.status}", http_status: res.status)
       end
-      body = response.body
-      case response["Content-Encoding"].to_s.downcase
-      when "gzip"
-        Zlib::GzipReader.new(StringIO.new(body)).read
-      when "deflate"
-        begin
-          inflater = Zlib::Inflate.new(-Zlib::MAX_WBITS)
-          inflater.inflate(body) + inflater.finish
-        rescue Zlib::Error
-          Zlib::Inflate.inflate(body)
-        end
-      else
-        body
-      end
+      reset_circuit!
+      decode_body(res.body, res.content_encoding)
     rescue FetchError
       raise
     rescue StandardError => e
+      record_failure!
       raise FetchError.new(e.message)
+    end
+
+    def self.decode_body(body, encoding)
+      out =
+        case encoding.to_s.downcase
+        when "gzip"
+          read_limited(Zlib::GzipReader.new(StringIO.new(body)))
+        when "deflate"
+          begin
+            inflater = Zlib::Inflate.new(-Zlib::MAX_WBITS)
+            read_limited(inflater, body)
+          rescue Zlib::Error
+            Zlib::Inflate.inflate(body)
+          end
+        else
+          body
+        end
+      raise FetchError.new("bilibili response too large") if out.to_s.bytesize > MAX_INFLATED_BYTES
+
+      out
+    end
+
+    # 解压时也要限量：压缩包可以很小，展开后却很大（zip bomb）。
+    def self.read_limited(reader, input = nil)
+      if input
+        out = +""
+        reader.inflate(input) { |chunk| out << chunk }
+        out << reader.finish
+        out
+      else
+        reader.read(MAX_INFLATED_BYTES + 1).to_s
+      end
     end
   end
 end

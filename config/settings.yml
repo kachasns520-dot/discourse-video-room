@@ -63,3 +63,21 @@ plugins:
     min: 2
     max: 40
     client: true
+
+  video_room_danmaku_max_per_video:
+    default: 50000
+    min: 0
+    max: 500000
+    client: false
+
+  video_room_danmaku_daily_limit:
+    default: 500
+    min: 0
+    max: 10000
+    client: false
+
+  video_room_danmaku_max_onscreen:
+    default: 200
+    min: 0
+    max: 1000
+    client: true

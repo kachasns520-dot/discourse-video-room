@@ -42,6 +42,18 @@ module ::VideoRoom
         on_failed_policy(:can_send) do
           render_json_error(I18n.t("video_room.errors.not_allowed"), status: 403)
         end
+        on_failed_policy(:valid_video_index) do
+          render_json_error(I18n.t("video_room.errors.bad_video"), status: 422)
+        end
+        on_failed_policy(:at_ms_in_bounds) do
+          render_json_error(I18n.t("video_room.errors.at_ms_out_of_range"), status: 422)
+        end
+        on_failed_policy(:within_video_capacity) do
+          render_json_error(I18n.t("video_room.errors.video_full"), status: 422)
+        end
+        on_failed_policy(:within_daily_capacity) do
+          render_json_error(I18n.t("video_room.errors.daily_limit"), status: 429)
+        end
         on_failed_step(:check_watched_words) do
           render_json_error(I18n.t("video_room.errors.blocked_word"), status: 422)
         end

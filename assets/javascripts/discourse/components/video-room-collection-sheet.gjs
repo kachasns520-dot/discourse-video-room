@@ -3,6 +3,7 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { fn } from "@ember/helper";
 import { on } from "@ember/modifier";
+import { trustHTML } from "@ember/template";
 import { modifier } from "ember-modifier";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
@@ -37,9 +38,11 @@ export default class VideoRoomCollectionSheet extends Component {
 
   get dragStyle() {
     if (!this.dragY) {
-      return "";
+      return null;
     }
-    return `transform: translateY(${this.dragY}px); transition: none;`;
+    return trustHTML(
+      `transform: translateY(${this.dragY}px); transition: none;`
+    );
   }
 
   <template>
@@ -71,10 +74,16 @@ export default class VideoRoomCollectionSheet extends Component {
             {{on "click" (fn @onSelect item.index)}}
           >
             <span
-              class="vr-immersive__episode-cover {{unless item.cover 'is-empty'}}"
+              class="vr-immersive__episode-cover
+                {{unless item.cover 'is-empty'}}"
             >
               {{#if item.cover}}
-                <img alt="" decoding="async" loading="lazy" src={{item.cover}} />
+                <img
+                  alt=""
+                  decoding="async"
+                  loading="lazy"
+                  src={{item.cover}}
+                />
               {{else}}
                 {{dIcon "play"}}
               {{/if}}

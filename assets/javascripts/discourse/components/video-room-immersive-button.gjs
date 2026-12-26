@@ -29,6 +29,9 @@ export default class VideoRoomImmersiveButton extends Component {
     if (this.args.post?.post_number !== 1) {
       return false;
     }
+    if (!this.siteSettings.video_room_enabled) {
+      return false;
+    }
     const topic = this.topic;
     if (!topic) {
       return false;

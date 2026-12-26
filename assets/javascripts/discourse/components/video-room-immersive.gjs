@@ -8,6 +8,7 @@ import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { scheduleOnce } from "@ember/runloop";
 import { service } from "@ember/service";
+import { trustHTML } from "@ember/template";
 import { modifier } from "ember-modifier";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
@@ -16,6 +17,11 @@ import { clipboardCopy } from "discourse/lib/utilities";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
+import {
+  fontScaleOf,
+  loadDanmakuPrefs,
+  saveDanmakuPrefs,
+} from "../lib/danmaku-prefs.js";
 import DanmakuSession from "../lib/danmaku-session.js";
 import { toggleFollow, toggleLike } from "../lib/post-actions.js";
 import { primeTopicCache } from "../lib/room-comments.js";
@@ -84,6 +90,16 @@ export default class VideoRoomImmersive extends Component {
   @tracked style = "scroll";
   @tracked color = "#ffffff";
   @tracked palette = ["#ffffff"];
+  @tracked opacity = 100;
+  @tracked speed = 100;
+  @tracked area = 1;
+  @tracked font = "medium";
+  @tracked showScroll = true;
+  @tracked showTop = true;
+  @tracked showBottom = true;
+  @tracked showColor = true;
+  @tracked keyword = "";
+  @tracked blockedUsers = [];
   @tracked liked = false;
   @tracked likeCount = 0;
   @tracked bookmarked = false;
@@ -94,6 +110,7 @@ export default class VideoRoomImmersive extends Component {
   @tracked inputFocused = false;
   @tracked theater = false;
   @tracked fsActive = false;
+  @tracked playBlocked = false;
 
   @tracked selectedDanmaku = null;
   @tracked danmakuMenuAt = { left: 0, top: 0 };
@@ -254,9 +271,43 @@ export default class VideoRoomImmersive extends Component {
   #pausedByInput = false;
   // 每次换屏 / 换集自增：异步取回的比例不能落到已经换走的屏上
   #aspectToken = 0;
+  #playTimer = null;
+  #enterTimer = null;
+
+  constructor(owner, args) {
+    super(owner, args);
+    const prefs = loadDanmakuPrefs();
+    this.opacity = prefs.opacity;
+    this.speed = prefs.speed;
+    this.area = prefs.area;
+    this.font = prefs.font;
+    this.showScroll = prefs.showScroll;
+    this.showTop = prefs.showTop;
+    this.showBottom = prefs.showBottom;
+    this.showColor = prefs.showColor;
+    this.keyword = prefs.keyword;
+    this.blockedUsers = prefs.blockedUsers;
+  }
 
   get aspectStyle() {
-    return `--vr-aspect: ${this.aspect}; --vr-ratio: ${ratioOf(this.aspect)};`;
+    return trustHTML(
+      `--vr-aspect: ${this.aspect}; --vr-ratio: ${ratioOf(this.aspect)};`
+    );
+  }
+
+  get maxOnscreen() {
+    return Number(this.siteSettings.video_room_danmaku_max_onscreen) || 0;
+  }
+
+  get filterPrefs() {
+    return {
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: this.blockedUsers,
+    };
   }
 
   get fsOn() {
@@ -309,9 +360,9 @@ export default class VideoRoomImmersive extends Component {
         cover: video?.cover || null,
         platform:
           video?.kind === "bilibili"
-            ? "B站"
+            ? i18n("video_room.platform_bilibili")
             : video?.kind === "youtube"
-              ? "YouTube"
+              ? i18n("video_room.platform_youtube")
               : i18n("video_room.local_video"),
         active: index === this.slideVideoIndex,
       };
@@ -433,7 +484,13 @@ export default class VideoRoomImmersive extends Component {
   }
 
   get danmakuMenuStyle() {
-    return "left:" + this.danmakuMenuAt.left + "px;top:" + this.danmakuMenuAt.top + "px";
+    return trustHTML(
+      "left:" +
+        this.danmakuMenuAt.left +
+        "px;top:" +
+        this.danmakuMenuAt.top +
+        "px"
+    );
   }
 
   // 底部那一行说明：从首楼正文里取纯文本当一行摘要用。
@@ -450,7 +507,7 @@ export default class VideoRoomImmersive extends Component {
   }
 
   get dotStyle() {
-    return `background-color: ${this.color};`;
+    return trustHTML(`background-color: ${this.color};`);
   }
 
   // 滑到倒数第二屏时把下一页接上，不让用户撞到尽头。
@@ -472,7 +529,10 @@ export default class VideoRoomImmersive extends Component {
     this.loadingMore = true;
     try {
       const payload = await ajax(url);
-      const fresh = mapTopics(payload, { withExcerpt: true });
+      const fresh = mapTopics(payload, {
+        withExcerpt: true,
+        allowedHosts: this.siteSettings.video_room_allowed_video_hosts,
+      });
       const known = new Set(this.slides.map((slide) => slide.id));
       this.extraSlides = [
         ...this.extraSlides,
@@ -858,11 +918,9 @@ export default class VideoRoomImmersive extends Component {
     // 与视频内页同一套：容器监听 + 坐标反查；跨域 iframe 不挂，走弹幕列表。
     this.layer = new DanmakuLayer(element, {
       interactive: !(this.currentVideo && this.currentVideo.embed),
-      // 沉浸式：整屏做轨道，塞不下就复用最早那条，不丢弹幕。
-      neverDrop: true,
     });
     this.layer.onItemClick = this.openDanmakuMenu;
-    this.layer.setOptions({ visible: this.danmakuOn });
+    this.#applyDanmakuPrefs();
     this.layer.setQueue(this.danmakuRows);
   }
 
@@ -903,7 +961,6 @@ export default class VideoRoomImmersive extends Component {
   closeDanmakuMenu() {
     this.selectedDanmaku = null;
   }
-
 
   @action
   async reportDanmaku(reason) {
@@ -962,6 +1019,10 @@ export default class VideoRoomImmersive extends Component {
     this.#swapTimer = null;
     window.clearTimeout(this.#restoreTimer);
     this.#restoreTimer = null;
+    window.clearTimeout(this.#playTimer);
+    this.#playTimer = null;
+    window.clearTimeout(this.#enterTimer);
+    this.#enterTimer = null;
 
     this.stopTicking();
     this.session?.destroy();
@@ -1182,6 +1243,13 @@ export default class VideoRoomImmersive extends Component {
     this.#playWhenReady();
   }
 
+  @action
+  resumePlayback(event) {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    this.playBlocked = false;
+    this.player?.play();
+  }
 
   @action
   togglePlay(event) {
@@ -1302,12 +1370,71 @@ export default class VideoRoomImmersive extends Component {
   }
 
   swatchStyle(value) {
-    return `background-color: ${value};`;
+    return trustHTML(`background-color: ${value};`);
   }
 
   @action
   pickColor(value) {
     this.color = value;
+  }
+
+  @action
+  setOpacity(event) {
+    this.opacity = Number(event.target.value);
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  setSpeed(event) {
+    this.speed = Number(event.target.value);
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  pickArea(value) {
+    this.area = value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  pickFont(value) {
+    this.font = value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  toggleType(name) {
+    if (!["showScroll", "showTop", "showBottom", "showColor"].includes(name)) {
+      return;
+    }
+    this[name] = !this[name];
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  updateKeyword(event) {
+    this.keyword = event.target.value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  blockDanmakuUser(row) {
+    const username = row?.username;
+    if (!username) {
+      return;
+    }
+    if (!this.blockedUsers.includes(username)) {
+      this.blockedUsers = [...this.blockedUsers, username];
+    }
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+    this.closeDanmakuMenu();
   }
 
   // 这一屏当前播到第几毫秒。读不到就是 0（B 站这类没有接口的源）。
@@ -1372,6 +1499,33 @@ export default class VideoRoomImmersive extends Component {
   @action
   listCurrentMs() {
     return this.playingSeconds();
+  }
+
+  #applyDanmakuPrefs() {
+    this.layer?.setOptions({
+      visible: this.danmakuOn,
+      opacity: this.opacity / 100,
+      speed: this.speed / 100,
+      area: this.area,
+      fontScale: fontScaleOf(this.font),
+      maxOnscreen: this.maxOnscreen,
+      filter: this.filterPrefs,
+    });
+  }
+
+  #saveDanmakuPrefs() {
+    saveDanmakuPrefs({
+      opacity: this.opacity,
+      speed: this.speed,
+      area: this.area,
+      font: this.font,
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: [...this.blockedUsers],
+    });
   }
 
   #restoreIndex(element, index, attempt = 0) {
@@ -1456,8 +1610,12 @@ export default class VideoRoomImmersive extends Component {
     this.loadSlide();
     const slide = scroller?.children[index];
     if (slide) {
+      window.clearTimeout(this.#enterTimer);
       slide.classList.add("is-entering");
-      window.setTimeout(() => slide.classList.remove("is-entering"), 280);
+      this.#enterTimer = window.setTimeout(
+        () => slide.classList.remove("is-entering"),
+        280
+      );
     }
     this.maybeLoadMore();
   }
@@ -1635,6 +1793,9 @@ export default class VideoRoomImmersive extends Component {
     return createPlayer(video, {
       ...elements,
       onEnded: () => this.playNextInCollection(),
+      onPlayBlocked: () => {
+        this.playBlocked = true;
+      },
     });
   }
 
@@ -1650,6 +1811,8 @@ export default class VideoRoomImmersive extends Component {
   }
 
   #teardownPlayer() {
+    window.clearTimeout(this.#playTimer);
+    this.#playTimer = null;
     this.player?.destroy?.();
     this.player = null;
   }
@@ -1668,7 +1831,7 @@ export default class VideoRoomImmersive extends Component {
     if (attempt > 30) {
       return;
     }
-    setTimeout(() => this.#playWhenReady(attempt + 1), 100);
+    this.#playTimer = setTimeout(() => this.#playWhenReady(attempt + 1), 100);
   }
 
   // /t/<id>.json → { detail, firstPost, videos }
@@ -1676,7 +1839,10 @@ export default class VideoRoomImmersive extends Component {
     const firstPost = data.post_stream?.posts?.[0] || null;
     // 服务端按集整理好的那份带标题与封面（B 站 iframe 自己不带这两样）。
     // 有就用它 —— 前端不再自己从正文解析一遍，两套判据容易对不上。
-    const fromServer = mapEpisodes(data.video_room_episodes);
+    const fromServer = mapEpisodes(
+      data.video_room_episodes,
+      this.siteSettings.video_room_allowed_video_hosts
+    );
     const videos = fromServer.length
       ? fromServer
       : videoSources(
@@ -1774,7 +1940,6 @@ export default class VideoRoomImmersive extends Component {
                   {{else}}
                     <iframe
                       allow="autoplay; fullscreen *; picture-in-picture"
-                      allowfullscreen
                       class="vr-immersive__frame"
                       frameborder="0"
                       key={{concat "fr-" slide.id "-" this.slideVideoIndex}}
@@ -1790,6 +1955,14 @@ export default class VideoRoomImmersive extends Component {
                       这里必须用 #if 而不是在 registerLayer 里 return：换集时
                       （slideVideoIndex 从 0 变 1）这个 div 没有 key，不会重建，
                       didInsert 不再触发，旧层就一直留着。 #if 才会真的把它拿掉。 }}
+                {{#if this.playBlocked}}
+                  <button
+                    class="vr-immersive__resume"
+                    type="button"
+                    {{on "click" this.resumePlayback}}
+                  >{{i18n "video_room.tap_to_play"}}</button>
+                {{/if}}
+
                 {{#if this.danmakuAvailable}}
                   <div class="vr-immersive__screen"></div>
 
@@ -1829,6 +2002,7 @@ export default class VideoRoomImmersive extends Component {
 
                 {{#if this.selectedDanmaku}}
                   <VideoRoomDanmakuMenu
+                    @onBlock={{this.blockDanmakuUser}}
                     @onClose={{this.closeDanmakuMenu}}
                     @onDelete={{this.deleteDanmaku}}
                     @onReport={{this.reportDanmaku}}
@@ -1836,7 +2010,8 @@ export default class VideoRoomImmersive extends Component {
                     @row={{this.selectedDanmaku}}
                     @style={{this.danmakuMenuStyle}}
                   />
-                {{/if}}              </div>
+                {{/if}}
+              </div>
 
               <VideoRoomActionRail
                 @author={{this.author}}
@@ -1909,6 +2084,7 @@ export default class VideoRoomImmersive extends Component {
           整块占屏幕高度 55%，上面 45% 仍能看到画面。 }}
       {{#if this.sheetOpen}}
         <VideoRoomDanmakuPanel
+          @area={{this.area}}
           @baseUrl={{this.danmakuListBaseUrl}}
           @canColor={{this.canColor}}
           @canSend={{this.canSend}}
@@ -1917,22 +2093,36 @@ export default class VideoRoomImmersive extends Component {
           @count={{this.danmakuCount}}
           @danmakuOn={{this.danmakuOn}}
           @draft={{this.draft}}
+          @font={{this.font}}
           @getCurrentMs={{this.listCurrentMs}}
           @inputFocused={{this.inputFocused}}
+          @keyword={{this.keyword}}
           @maxLength={{this.maxLength}}
           @onBlur={{this.blurDanmakuInput}}
           @onChanged={{this.reloadDanmaku}}
           @onClose={{this.closeSheet}}
           @onFocus={{this.focusDanmakuInput}}
           @onInput={{this.updateDraft}}
+          @onKeywordInput={{this.updateKeyword}}
+          @onPickArea={{this.pickArea}}
           @onPickColor={{this.pickColor}}
+          @onPickFont={{this.pickFont}}
           @onPickStyle={{this.pickStyle}}
           @onSeek={{this.seekTo}}
+          @onSetOpacity={{this.setOpacity}}
+          @onSetSpeed={{this.setSpeed}}
           @onSubmit={{this.send}}
           @onToggleDanmaku={{this.toggleDanmaku}}
+          @onToggleType={{this.toggleType}}
+          @opacity={{this.opacity}}
           @palette={{this.palette}}
           @registerControls={{this.registerListControls}}
           @session={{this.session}}
+          @showBottom={{this.showBottom}}
+          @showColor={{this.showColor}}
+          @showScroll={{this.showScroll}}
+          @showTop={{this.showTop}}
+          @speed={{this.speed}}
           @style={{this.style}}
           @styleOptions={{this.styleOptions}}
         />

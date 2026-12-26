@@ -18,6 +18,7 @@
    --d-topic-list-title-font-size、--font-down-1、--primary-medium）。 */
 
 table.topic-list.topic-list--video-room {
+  --vr-card-ink-rgb: 255 255 255;
   display: block;
   width: 100%;
 }
@@ -42,7 +43,9 @@ table.topic-list.topic-list--video-room > tbody.topic-list-body {
 /* 每一行就是网格里的一格。行本身必须摊平：
    它里面只有一个 colspan=99 的 td，不摊平的话那格会被行自己的 padding/border 包一层。 */
 
-table.topic-list.topic-list--video-room > tbody.topic-list-body > tr.topic-list-item {
+table.topic-list.topic-list--video-room
+  > tbody.topic-list-body
+  > tr.topic-list-item {
   display: flex;
   min-width: 0;
   padding: 0;
@@ -182,8 +185,8 @@ table.topic-list--video-room td.vr-video-card__cell {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgb(0 0 0 / 0.42);
-  color: #fff;
+  background: rgb(var(--always-black-rgb) / 0.42);
+  color: rgb(var(--vr-card-ink-rgb));
   opacity: 0;
   backdrop-filter: blur(2px);
   transform: scale(0.86);
@@ -237,8 +240,8 @@ table.topic-list--video-room td.vr-video-card__cell {
   inset-inline-end: 8px;
   padding: 2px 5px;
   border-radius: 4px;
-  background: rgb(0 0 0 / 0.72);
-  color: #fff;
+  background: rgb(var(--always-black-rgb) / 0.72);
+  color: rgb(var(--vr-card-ink-rgb));
   font-size: var(--font-down-2);
   font-variant-numeric: tabular-nums;
   font-weight: 600;

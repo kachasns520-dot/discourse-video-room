@@ -1,4 +1,3 @@
-
 /* eslint-disable ember/template-no-invalid-interactive -- 整屏手势 / 点击关闭遮罩：这些元素不是按钮，role=button 会让读屏把整块画面读成按钮，比禁用本条规则更糟。*/
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
@@ -8,14 +7,20 @@ import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
+import { trustHTML } from "@ember/template";
 import { modifier } from "ember-modifier";
 import Category from "discourse/models/category";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import DanmakuLayer from "../lib/danmaku-layer.js";
+import {
+  fontScaleOf,
+  loadDanmakuPrefs,
+  saveDanmakuPrefs,
+} from "../lib/danmaku-prefs.js";
 import DanmakuSession from "../lib/danmaku-session.js";
-import { reportVideoDuration } from "../lib/video-meta.js";
 import { mapEpisodes } from "../lib/topic-list.js";
+import { reportVideoDuration } from "../lib/video-meta.js";
 import { createPlayer } from "../lib/video-player.js";
 import videoSources from "../lib/video-sources.js";
 import {
@@ -24,8 +29,8 @@ import {
   ratioOf,
   resolveYoutubeAspect,
 } from "../lib/youtube-aspect.js";
-import VideoRoomDanmakuList from "./video-room-danmaku-list.gjs";
 import VideoRoomDanmakuImportModal from "./modal/video-room-danmaku-import.gjs";
+import VideoRoomDanmakuList from "./video-room-danmaku-list.gjs";
 
 const TICK_MS = 100;
 
@@ -64,6 +69,13 @@ export default class VideoRoomTopicPlayer extends Component {
   @tracked opacity = 100;
   @tracked speed = 100;
   @tracked area = 1;
+  @tracked font = "medium";
+  @tracked showScroll = true;
+  @tracked showTop = true;
+  @tracked showBottom = true;
+  @tracked showColor = true;
+  @tracked keyword = "";
+  @tracked blockedUsers = [];
   @tracked sheetOpen = false;
   @tracked pcCollectionOpen = false;
   @tracked biliTheater = false;
@@ -152,9 +164,39 @@ export default class VideoRoomTopicPlayer extends Component {
 
   #sheet = null;
 
+  constructor(owner, args) {
+    super(owner, args);
+    const prefs = loadDanmakuPrefs();
+    this.opacity = prefs.opacity;
+    this.speed = prefs.speed;
+    this.area = prefs.area;
+    this.font = prefs.font;
+    this.showScroll = prefs.showScroll;
+    this.showTop = prefs.showTop;
+    this.showBottom = prefs.showBottom;
+    this.showColor = prefs.showColor;
+    this.keyword = prefs.keyword;
+    this.blockedUsers = prefs.blockedUsers;
+  }
+
   willDestroy() {
     super.willDestroy(...arguments);
     document.documentElement.classList.remove("kpv-sheet-open");
+  }
+
+  get maxOnscreen() {
+    return Number(this.siteSettings.video_room_danmaku_max_onscreen) || 0;
+  }
+
+  get filterPrefs() {
+    return {
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: this.blockedUsers,
+    };
   }
 
   get topic() {
@@ -201,7 +243,10 @@ export default class VideoRoomTopicPlayer extends Component {
     // 有就用它，没有才退回正文解析：这样老帖子和新帖子都能显示。
     const fromServer = this.topic?.video_room_episodes;
     if (Array.isArray(fromServer) && fromServer.length > 0) {
-      return mapEpisodes(fromServer);
+      return mapEpisodes(
+        fromServer,
+        this.siteSettings.video_room_allowed_video_hosts
+      );
     }
 
     if (!this.cooked) {
@@ -226,8 +271,13 @@ export default class VideoRoomTopicPlayer extends Component {
       },
     ];
   }
+
   get visible() {
-    return this.inVideoCategory && this.videos.length > 0;
+    return (
+      !!this.siteSettings.video_room_enabled &&
+      this.inVideoCategory &&
+      this.videos.length > 0
+    );
   }
 
   get hasCollection() {
@@ -245,9 +295,9 @@ export default class VideoRoomTopicPlayer extends Component {
       const own = typeof video?.title === "string" ? video.title.trim() : "";
       const provider =
         video?.kind === "bilibili"
-          ? "B站"
+          ? i18n("video_room.platform_bilibili")
           : video?.kind === "youtube"
-            ? "YouTube"
+            ? i18n("video_room.platform_youtube")
             : i18n("video_room.local_video");
       return {
         index: i,
@@ -285,7 +335,17 @@ export default class VideoRoomTopicPlayer extends Component {
   }
 
   get aspectStyle() {
-    return `--vr-aspect: ${this.aspect}; --vr-ratio: ${ratioOf(this.aspect)};`;
+    return trustHTML(
+      `--vr-aspect: ${this.aspect}; --vr-ratio: ${ratioOf(this.aspect)};`
+    );
+  }
+
+  get fontOptions() {
+    return [
+      { value: "small", label: i18n("video_room.font_small") },
+      { value: "medium", label: i18n("video_room.font_medium") },
+      { value: "large", label: i18n("video_room.font_large") },
+    ];
   }
 
   get currentSeconds() {
@@ -305,7 +365,9 @@ export default class VideoRoomTopicPlayer extends Component {
   }
 
   get menuStyle() {
-    return "left:" + this.menuAt.left + "px;top:" + this.menuAt.top + "px";
+    return trustHTML(
+      "left:" + this.menuAt.left + "px;top:" + this.menuAt.top + "px"
+    );
   }
 
   get selectedAt() {
@@ -326,16 +388,18 @@ export default class VideoRoomTopicPlayer extends Component {
   // 手机上一进页面就闪一下合集列表。
   get sheetStyle() {
     if (this.dragY > 0) {
-      return `transform: translateY(${this.dragY}px); transition: none;`;
+      return trustHTML(
+        `transform: translateY(${this.dragY}px); transition: none;`
+      );
     }
     if (!this.sheetOpen) {
-      return "transform: translateY(100%) !important;";
+      return trustHTML("transform: translateY(100%) !important;");
     }
     return null;
   }
 
   get dotStyle() {
-    return `background-color: ${this.color};`;
+    return trustHTML(`background-color: ${this.color};`);
   }
 
   get categoryListPath() {
@@ -390,7 +454,11 @@ export default class VideoRoomTopicPlayer extends Component {
     window.addEventListener("popstate", this.backHandler);
     // 同上：只有前面没有站内历史时才垫一条，避免历史里多出重复条目。
     if (window.history.length <= 1) {
-      window.history.pushState({ videoRoomTopic: true }, "", window.location.href);
+      window.history.pushState(
+        { videoRoomTopic: true },
+        "",
+        window.location.href
+      );
     }
   }
 
@@ -575,12 +643,7 @@ export default class VideoRoomTopicPlayer extends Component {
       interactive: !(this.current && this.current.embed),
     });
     this.layer.onItemClick = this.openDanmakuMenu;
-    this.layer.setOptions({
-      visible: this.danmakuOn,
-      opacity: this.opacity / 100,
-      speed: this.speed / 100,
-      area: this.area,
-    });
+    this.#applyDanmakuPrefs();
     this.layer.setQueue(this.danmakuRows);
   }
 
@@ -708,23 +771,50 @@ export default class VideoRoomTopicPlayer extends Component {
   @action
   setOpacity(event) {
     this.opacity = Number(event.target.value);
-    this.layer?.setOptions({ opacity: this.opacity / 100 });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   @action
   setSpeed(event) {
     this.speed = Number(event.target.value);
-    this.layer?.setOptions({ speed: this.speed / 100 });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   @action
   setArea(value) {
     this.area = value;
-    this.layer?.setOptions({ area: value });
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  setFont(value) {
+    this.font = value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  toggleType(name) {
+    if (!["showScroll", "showTop", "showBottom", "showColor"].includes(name)) {
+      return;
+    }
+    this[name] = !this[name];
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+  }
+
+  @action
+  updateKeyword(event) {
+    this.keyword = event.target.value;
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
   }
 
   swatchStyle(value) {
-    return `background-color: ${value};`;
+    return trustHTML(`background-color: ${value};`);
   }
 
   @action
@@ -841,6 +931,20 @@ export default class VideoRoomTopicPlayer extends Component {
     }
   }
 
+  @action
+  blockDanmakuUser(row) {
+    const username = row?.username;
+    if (!username) {
+      return;
+    }
+    if (!this.blockedUsers.includes(username)) {
+      this.blockedUsers = [...this.blockedUsers, username];
+    }
+    this.#applyDanmakuPrefs();
+    this.#saveDanmakuPrefs();
+    this.closeDanmakuMenu();
+  }
+
   // 合集抽屉（窄屏）
   @action
   toggleSheet() {
@@ -879,6 +983,45 @@ export default class VideoRoomTopicPlayer extends Component {
     return Math.round(this.currentSeconds * 1000);
   }
 
+  // 管理员：把 B 站一集的弹幕导进当前这一集。
+  @action
+  openImport() {
+    this.modal.show(VideoRoomDanmakuImportModal, {
+      model: {
+        topicId: this.topicId,
+        videoIndex: this.index,
+        episodes: this.items,
+      },
+    });
+  }
+
+  #applyDanmakuPrefs() {
+    this.layer?.setOptions({
+      visible: this.danmakuOn,
+      opacity: this.opacity / 100,
+      speed: this.speed / 100,
+      area: this.area,
+      fontScale: fontScaleOf(this.font),
+      maxOnscreen: this.maxOnscreen,
+      filter: this.filterPrefs,
+    });
+  }
+
+  #saveDanmakuPrefs() {
+    saveDanmakuPrefs({
+      opacity: this.opacity,
+      speed: this.speed,
+      area: this.area,
+      font: this.font,
+      showScroll: this.showScroll,
+      showTop: this.showTop,
+      showBottom: this.showBottom,
+      showColor: this.showColor,
+      keyword: this.keyword,
+      blockedUsers: [...this.blockedUsers],
+    });
+  }
+
   /** 换集 / 换源时先回到 16:9，再由注册回调覆盖。 */
   #resetAspect() {
     this.#aspectToken++;
@@ -915,18 +1058,6 @@ export default class VideoRoomTopicPlayer extends Component {
     this.player = null;
   }
 
-  // 管理员：把 B 站一集的弹幕导进当前这一集。
-  @action
-  openImport() {
-    this.modal.show(VideoRoomDanmakuImportModal, {
-      model: {
-        topicId: this.topicId,
-        videoIndex: this.index,
-        episodes: this.items,
-      },
-    });
-  }
-
   <template>
     {{#if this.visible}}
       <div
@@ -939,38 +1070,38 @@ export default class VideoRoomTopicPlayer extends Component {
           class="kpv__stage {{if this.biliFullscreenOn 'is-fullscreen'}}"
           style={{this.aspectStyle}}
         >
-          {{#each this.playerSlots key="key" as |slot|}}
-          {{#if this.current}}
-            {{#if this.current.src}}
-              <video
-                class="kpv__video"
-                controls
-                key={{concat "topic-" this.index}}
-                playsinline
-                preload="metadata"
-                src={{this.current.src}}
-                {{didInsert this.registerVideo}}
-              ></video>
-            {{else if (eq this.current.kind "youtube")}}
-              {{! 官方 IFrame API 需要自己建播放器节点，这里只给挂载点 }}
-              <div
-                class="kpv__frame kpv__frame--yt"
-                key={{concat "topic-yt-" this.index}}
-                {{didInsert this.registerYoutubeHost}}
-              ></div>
-            {{else}}
-              <iframe
-                allow="autoplay; fullscreen *; picture-in-picture"
-                allowfullscreen
-                class="kpv__frame"
-                frameborder="0"
-                key={{concat "topic-frame-" this.index}}
-                src={{this.current.embed}}
-                title={{i18n "video_room.video_frame_title"}}
-                {{didInsert this.registerFrame}}
-              ></iframe>
+          {{#each this.playerSlots key="key"}}
+            {{#if this.current}}
+              {{#if this.current.src}}
+                <video
+                  class="kpv__video"
+                  controls
+                  key={{concat "topic-" this.index}}
+                  playsinline
+                  preload="metadata"
+                  src={{this.current.src}}
+                  {{didInsert this.registerVideo}}
+                ></video>
+              {{else if (eq this.current.kind "youtube")}}
+                {{! 官方 IFrame API 需要自己建播放器节点，这里只给挂载点 }}
+                <div
+                  class="kpv__frame kpv__frame--yt"
+                  key={{concat "topic-yt-" this.index}}
+                  {{didInsert this.registerYoutubeHost}}
+                ></div>
+              {{else}}
+                <iframe
+                  allow="autoplay; fullscreen *; picture-in-picture"
+                  class="kpv__frame"
+                  frameborder="0"
+                  key={{concat "topic-frame-" this.index}}
+                  sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"
+                  src={{this.current.embed}}
+                  title={{i18n "video_room.video_frame_title"}}
+                  {{didInsert this.registerFrame}}
+                ></iframe>
+              {{/if}}
             {{/if}}
-          {{/if}}
           {{/each}}
 
           <div class="kpv__danmaku" {{didInsert this.registerLayer}}></div>
@@ -1042,8 +1173,19 @@ export default class VideoRoomTopicPlayer extends Component {
                       type="button"
                       {{on "click" this.showDelete}}
                     >
-                      {{dIcon "trash-alt"}}<span>{{i18n
+                      {{dIcon "trash-can"}}<span>{{i18n
                           "video_room.remove"
+                        }}</span>
+                    </button>
+                  {{/if}}
+                  {{#if this.selected.username}}
+                    <button
+                      class="kpv__dm-action"
+                      type="button"
+                      {{on "click" (fn this.blockDanmakuUser this.selected)}}
+                    >
+                      {{dIcon "ban"}}<span>{{i18n
+                          "video_room.block_user"
                         }}</span>
                     </button>
                   {{/if}}
@@ -1144,14 +1286,14 @@ export default class VideoRoomTopicPlayer extends Component {
           </section>
         {{/if}}
 
-          {{#if (or this.hasCollection this.danmakuAvailable)}}
+        {{#if (or this.hasCollection this.danmakuAvailable)}}
           <div class="kpv__controls">
             {{#if this.hasCollection}}
               <div class="kpv__collection-wrap">
                 <button
+                  aria-expanded={{if this.pcCollectionOpen "true" "false"}}
                   class="kpv__collection-entry
                     {{if this.pcCollectionOpen 'is-open'}}"
-                  aria-expanded={{if this.pcCollectionOpen "true" "false"}}
                   title={{i18n "video_room.collection"}}
                   type="button"
                   {{on "click" this.togglePcCollection}}
@@ -1194,7 +1336,9 @@ export default class VideoRoomTopicPlayer extends Component {
                       <span class="kpv__collection-head-title">{{i18n
                           "video_room.collection"
                         }}</span>
-                      <span class="kpv__collection-head-count">{{this.videos.length}}</span>
+                      <span
+                        class="kpv__collection-head-count"
+                      >{{this.videos.length}}</span>
                       <button
                         class="kpv__collection-close"
                         title={{i18n "video_room.cancel"}}
@@ -1218,23 +1362,23 @@ export default class VideoRoomTopicPlayer extends Component {
                               {{unless item.cover 'is-empty'}}"
                           >
                             {{#if item.cover}}
-                              <img
-                                alt=""
-                                loading="lazy"
-                                src={{item.cover}}
-                              />
+                              <img alt="" loading="lazy" src={{item.cover}} />
                             {{else}}
                               {{dIcon "play"}}
                             {{/if}}
                           </span>
                           <span class="kpv__collection-item-copy">
-                            <span class="kpv__collection-item-name">{{item.name}}</span>
-                            <span class="kpv__collection-item-sub">{{item.sub}}</span>
+                            <span
+                              class="kpv__collection-item-name"
+                            >{{item.name}}</span>
+                            <span
+                              class="kpv__collection-item-sub"
+                            >{{item.sub}}</span>
                           </span>
                           {{#if item.active}}
                             <span
-                              class="kpv__collection-playing"
                               aria-hidden="true"
+                              class="kpv__collection-playing"
                             ></span>
                           {{/if}}
                         </button>
@@ -1245,103 +1389,103 @@ export default class VideoRoomTopicPlayer extends Component {
               </div>
             {{/if}}
 
-          {{#if this.danmakuAvailable}}
-          <form class="kpv__bar" {{on "submit" this.send}}>
-            <button
-              class="kpv__dot"
-              style={{this.dotStyle}}
-              title={{i18n "video_room.danmaku_color"}}
-              type="button"
-              {{on "click" this.togglePalette}}
-            ></button>
-            <input
-              class="kpv__input"
-              maxlength={{this.maxLength}}
-              placeholder={{i18n "video_room.danmaku_placeholder"}}
-              type="text"
-              value={{this.draft}}
-              {{on "focus" this.focusInput}}
-              {{on "blur" this.blurInput}}
-              {{on "input" this.updateDraft}}
-            />
-            <button
-              class="kpv__send"
-              disabled={{not this.canSubmit}}
-              type="submit"
-            >
-              {{i18n "video_room.send"}}
-            </button>
-            {{! 有弹幕时这颗键显示条数，没有才显示纯图标（跟沉浸页同一套） }}
-            <button
-              class="kpv__tool kpv__tool--dm {{if this.danmakuOn 'is-on'}}"
-              title={{i18n "video_room.danmaku"}}
-              type="button"
-              {{on "click" this.toggleDanmaku}}
-            >
-              {{dIcon "comment-dots"}}
-              {{#if this.danmakuCount}}
-                <span class="kpv__tool-count">{{this.danmakuCount}}</span>
-              {{/if}}
-            </button>
-            <button
-              class="kpv__tool {{if this.showList 'is-on'}}"
-              title={{i18n "video_room.danmaku_list"}}
-              type="button"
-              {{on "click" this.toggleList}}
-            >
-              {{dIcon "list"}}
-            </button>
-            <button
-              class="kpv__tool {{if this.showSettings 'is-on'}}"
-              title={{i18n "video_room.danmaku_settings"}}
-              type="button"
-              {{on "click" this.toggleSettings}}
-            >
-              {{dIcon "gear"}}
-            </button>
-          {{! 点色点同时给出「弹幕形态」与「颜色」两组：形态在沉浸式那边一直是这个位置 }}
-          {{#if this.showPalette}}
-            <div class="kpv__palette">
-              <div class="kpv__palette-row">
-                <span class="kpv__palette-label">{{i18n
-                    "video_room.danmaku_style"
-                  }}</span>
-                <div class="kpv__styles">
-                  {{#each this.styleOptions as |item|}}
-                    <button
-                      class="kpv__style
-                        {{if (eq item.value this.style) 'is-selected'}}"
-                      type="button"
-                      {{on "click" (fn this.pickStyle item.value)}}
-                    >
-                      {{item.label}}
-                    </button>
-                  {{/each}}
-                </div>
-              </div>
+            {{#if this.danmakuAvailable}}
+              <form class="kpv__bar" {{on "submit" this.send}}>
+                <button
+                  class="kpv__dot"
+                  style={{this.dotStyle}}
+                  title={{i18n "video_room.danmaku_color"}}
+                  type="button"
+                  {{on "click" this.togglePalette}}
+                ></button>
+                <input
+                  class="kpv__input"
+                  maxlength={{this.maxLength}}
+                  placeholder={{i18n "video_room.danmaku_placeholder"}}
+                  type="text"
+                  value={{this.draft}}
+                  {{on "focus" this.focusInput}}
+                  {{on "blur" this.blurInput}}
+                  {{on "input" this.updateDraft}}
+                />
+                <button
+                  class="kpv__send"
+                  disabled={{not this.canSubmit}}
+                  type="submit"
+                >
+                  {{i18n "video_room.send"}}
+                </button>
+                {{! 有弹幕时这颗键显示条数，没有才显示纯图标（跟沉浸页同一套） }}
+                <button
+                  class="kpv__tool kpv__tool--dm {{if this.danmakuOn 'is-on'}}"
+                  title={{i18n "video_room.danmaku"}}
+                  type="button"
+                  {{on "click" this.toggleDanmaku}}
+                >
+                  {{dIcon "comment-dots"}}
+                  {{#if this.danmakuCount}}
+                    <span class="kpv__tool-count">{{this.danmakuCount}}</span>
+                  {{/if}}
+                </button>
+                <button
+                  class="kpv__tool {{if this.showList 'is-on'}}"
+                  title={{i18n "video_room.danmaku_list"}}
+                  type="button"
+                  {{on "click" this.toggleList}}
+                >
+                  {{dIcon "list"}}
+                </button>
+                <button
+                  class="kpv__tool {{if this.showSettings 'is-on'}}"
+                  title={{i18n "video_room.danmaku_settings"}}
+                  type="button"
+                  {{on "click" this.toggleSettings}}
+                >
+                  {{dIcon "gear"}}
+                </button>
+                {{! 点色点同时给出「弹幕形态」与「颜色」两组：形态在沉浸式那边一直是这个位置 }}
+                {{#if this.showPalette}}
+                  <div class="kpv__palette">
+                    <div class="kpv__palette-row">
+                      <span class="kpv__palette-label">{{i18n
+                          "video_room.danmaku_style"
+                        }}</span>
+                      <div class="kpv__styles">
+                        {{#each this.styleOptions as |item|}}
+                          <button
+                            class="kpv__style
+                              {{if (eq item.value this.style) 'is-selected'}}"
+                            type="button"
+                            {{on "click" (fn this.pickStyle item.value)}}
+                          >
+                            {{item.label}}
+                          </button>
+                        {{/each}}
+                      </div>
+                    </div>
 
-              <div class="kpv__palette-row">
-                <span class="kpv__palette-label">{{i18n
-                    "video_room.danmaku_color"
-                  }}</span>
-                <div class="kpv__swatches">
-                  {{#each this.palette as |value|}}
-                    <button
-                      class="kpv__swatch
-                        {{if (eq value this.color) 'is-selected'}}"
-                      style={{this.swatchStyle value}}
-                      type="button"
-                      {{on "click" (fn this.pickColor value)}}
-                    ></button>
-                  {{/each}}
-                </div>
-              </div>
-            </div>
-          {{/if}}
+                    <div class="kpv__palette-row">
+                      <span class="kpv__palette-label">{{i18n
+                          "video_room.danmaku_color"
+                        }}</span>
+                      <div class="kpv__swatches">
+                        {{#each this.palette as |value|}}
+                          <button
+                            class="kpv__swatch
+                              {{if (eq value this.color) 'is-selected'}}"
+                            style={{this.swatchStyle value}}
+                            type="button"
+                            {{on "click" (fn this.pickColor value)}}
+                          ></button>
+                        {{/each}}
+                      </div>
+                    </div>
+                  </div>
+                {{/if}}
 
-          {{! 列表浮在弹幕条上方（照 LightSNS），不往下撑开页面 }}
-          </form>
-          {{/if}}
+                {{! 列表浮在弹幕条上方（照 LightSNS），不往下撑开页面 }}
+              </form>
+            {{/if}}
           </div>
 
           <div class="kpv__list-anchor">
@@ -1356,57 +1500,110 @@ export default class VideoRoomTopicPlayer extends Component {
           </div>
 
           <div class="kpv__settings-anchor">
-          {{#if this.showSettings}}
-            <div class="kpv__settings">
-              <div class="kpv__setting-row">
-                <span class="kpv__setting-name">{{i18n
-                    "video_room.opacity"
-                  }}</span>
-                <span class="kpv__setting-value">{{this.opacity}}%</span>
-              </div>
-              <input
-                class="kpv__slider"
-                max="100"
-                min="20"
-                type="range"
-                value={{this.opacity}}
-                {{on "input" this.setOpacity}}
-              />
+            {{#if this.showSettings}}
+              <div class="kpv__settings">
+                <div class="kpv__setting-row">
+                  <span class="kpv__setting-name">{{i18n
+                      "video_room.opacity"
+                    }}</span>
+                  <span class="kpv__setting-value">{{this.opacity}}%</span>
+                </div>
+                <input
+                  class="kpv__slider"
+                  max="100"
+                  min="20"
+                  type="range"
+                  value={{this.opacity}}
+                  {{on "input" this.setOpacity}}
+                />
 
-              <div class="kpv__setting-row">
-                <span class="kpv__setting-name">{{i18n
-                    "video_room.speed"
-                  }}</span>
-                <span class="kpv__setting-value">{{this.speed}}%</span>
-              </div>
-              <input
-                class="kpv__slider"
-                max="200"
-                min="50"
-                type="range"
-                value={{this.speed}}
-                {{on "input" this.setSpeed}}
-              />
+                <div class="kpv__setting-row">
+                  <span class="kpv__setting-name">{{i18n
+                      "video_room.speed"
+                    }}</span>
+                  <span class="kpv__setting-value">{{this.speed}}%</span>
+                </div>
+                <input
+                  class="kpv__slider"
+                  max="200"
+                  min="50"
+                  type="range"
+                  value={{this.speed}}
+                  {{on "input" this.setSpeed}}
+                />
 
-              <div class="kpv__setting-row">
-                <span class="kpv__setting-name">{{i18n
-                    "video_room.area"
-                  }}</span>
-              </div>
-              <div class="kpv__area-btns">
-                {{#each this.areaOptions as |option|}}
+                <div class="kpv__setting-row">
+                  <span class="kpv__setting-name">{{i18n
+                      "video_room.area"
+                    }}</span>
+                </div>
+                <div class="kpv__area-btns">
+                  {{#each this.areaOptions as |option|}}
+                    <button
+                      class="kpv__area-btn
+                        {{if (eq option.value this.area) 'is-selected'}}"
+                      type="button"
+                      {{on "click" (fn this.setArea option.value)}}
+                    >
+                      {{option.label}}
+                    </button>
+                  {{/each}}
+                </div>
+
+                <div class="kpv__setting-row">
+                  <span class="kpv__setting-name">{{i18n
+                      "video_room.font"
+                    }}</span>
+                </div>
+                <div class="kpv__area-btns">
+                  {{#each this.fontOptions as |option|}}
+                    <button
+                      class="kpv__area-btn
+                        {{if (eq option.value this.font) 'is-selected'}}"
+                      type="button"
+                      {{on "click" (fn this.setFont option.value)}}
+                    >
+                      {{option.label}}
+                    </button>
+                  {{/each}}
+                </div>
+
+                <div class="kpv__setting-row">
+                  <span class="kpv__setting-name">{{i18n
+                      "video_room.filter_title"
+                    }}</span>
+                </div>
+                <div class="kpv__area-btns">
                   <button
-                    class="kpv__area-btn
-                      {{if (eq option.value this.area) 'is-selected'}}"
+                    class="kpv__area-btn {{if this.showScroll 'is-selected'}}"
                     type="button"
-                    {{on "click" (fn this.setArea option.value)}}
-                  >
-                    {{option.label}}
-                  </button>
-                {{/each}}
+                    {{on "click" (fn this.toggleType "showScroll")}}
+                  >{{i18n "video_room.filter_scroll"}}</button>
+                  <button
+                    class="kpv__area-btn {{if this.showTop 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.toggleType "showTop")}}
+                  >{{i18n "video_room.filter_top"}}</button>
+                  <button
+                    class="kpv__area-btn {{if this.showBottom 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.toggleType "showBottom")}}
+                  >{{i18n "video_room.filter_bottom"}}</button>
+                  <button
+                    class="kpv__area-btn {{if this.showColor 'is-selected'}}"
+                    type="button"
+                    {{on "click" (fn this.toggleType "showColor")}}
+                  >{{i18n "video_room.filter_color"}}</button>
+                </div>
+                <input
+                  class="kpv__slider kpv__keyword"
+                  placeholder={{i18n "video_room.filter_keyword"}}
+                  type="text"
+                  value={{this.keyword}}
+                  {{on "input" this.updateKeyword}}
+                />
               </div>
-            </div>
-          {{/if}}
+            {{/if}}
           </div>
         {{/if}}
 
@@ -1421,8 +1618,6 @@ export default class VideoRoomTopicPlayer extends Component {
             </button>
           </div>
         {{/if}}
-
-        
       </div>
     {{/if}}
   </template>

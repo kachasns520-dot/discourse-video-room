@@ -10,22 +10,26 @@
 # 数据来源：帖子烘焙时解析首楼 HTML 得到 id 与顺序，标题与封面从平台接口补。
 class CreateVideoRoomEpisodes < ActiveRecord::Migration[8.0]
   def change
-    create_table :video_room_episodes do |t|
-      t.integer :topic_id, null: false
-      # 第几集，从 0 开始，跟首楼里出现的顺序一致
-      t.integer :position, null: false
-      # youtube / bilibili / file
-      t.string :kind, null: false
-      # YouTube videoId 或 B 站 BV 号 / av 号；站内文件为 null
-      t.string :video_id
-      t.string :title
-      t.string :cover_url
-      t.bigint :duration_ms
+    unless table_exists?(:video_room_episodes)
+      create_table :video_room_episodes do |t|
+        t.integer :topic_id, null: false
+        # 第几集，从 0 开始，跟首楼里出现的顺序一致
+        t.integer :position, null: false
+        # youtube / bilibili / file
+        t.string :kind, null: false
+        # YouTube videoId 或 B 站 BV 号 / av 号；站内文件为 null
+        t.string :video_id
+        t.string :title
+        t.string :cover_url
+        t.bigint :duration_ms
 
-      t.timestamps
+        t.timestamps
+      end
     end
 
     # 一帖一集只有一行；按帖查是唯一的热路径
-    add_index :video_room_episodes, %i[topic_id position], unique: true
+    unless index_exists?(:video_room_episodes, %i[topic_id position], unique: true)
+      add_index :video_room_episodes, %i[topic_id position], unique: true
+    end
   end
 end

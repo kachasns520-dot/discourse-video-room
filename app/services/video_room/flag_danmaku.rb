@@ -12,6 +12,8 @@ module ::VideoRoom
     include Service::Base
 
     MAX_FLAGS_PER_HOUR = 20
+    ALLOWED_REASONS = %w[off_topic inappropriate spam].freeze
+    DEFAULT_REASON = "inappropriate"
 
     params do
       attribute :danmaku_id, :integer
@@ -81,7 +83,7 @@ module ::VideoRoom
           potential_spam: false,
           payload: {
             "danmaku_body" => danmaku.body,
-            "reason" => params.reason.to_s,
+            "reason" => sanitize_reason(params.reason),
           },
         )
 
@@ -91,6 +93,13 @@ module ::VideoRoom
         reason: nil,
         force_review: true,
       )
+    end
+
+    # 举报原因只认界面上那三个；其它输入一律落到默认值并截断长度，
+    # 避免把一段任意文本原样塞进审核队列 payload。
+    def sanitize_reason(value)
+      reason = value.to_s.strip.downcase
+      ALLOWED_REASONS.include?(reason) ? reason : DEFAULT_REASON
     end
   end
 end

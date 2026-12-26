@@ -1,5 +1,11 @@
 zh_CN:
   js:
+    review:
+      types:
+        reviewable_video_room_danmaku:
+          title: 被举报的弹幕
+          noun: 弹幕
+
     video_room:
       import:
         open: 导入 B 站弹幕
@@ -15,6 +21,7 @@ zh_CN:
         queued: 正在后台处理…
         processing: 正在导入… 已写入 %{imported} 条
         too_many: 导入太频繁，请等一分钟。
+        bad_bv: BV 号格式不对。
         bad_video_index: 集数不对。
         bad_offset: 偏移不对。
         bad_page: 页码不对。
@@ -39,6 +46,7 @@ zh_CN:
         run_failed: 无法排入同步任务。
         not_found: 没有找到订阅。
       new_danmaku:
+        one: 有 %{count} 条新弹幕
         other: 有 %{count} 条新弹幕
       current_position: 定位到当前进度
       list_loading: 加载中…
@@ -124,3 +132,22 @@ zh_CN:
       open_room: 整屏播放
       detail: 视频详情
       more_videos: 更多视频
+      platform_bilibili: B站
+      platform_youtube: YouTube
+      review_label: 被举报的弹幕
+      review_topic: 所属话题
+      review_author: 弹幕作者
+      font: 字号
+      font_small: 小
+      font_medium: 中
+      font_large: 大
+      filter_title: 屏蔽与过滤
+      filter_scroll: 滚动
+      filter_top: 顶部
+      filter_bottom: 底部
+      filter_color: 彩色
+      filter_keyword: 关键词（逗号分隔）
+      block_user: 屏蔽该发送者
+      danmaku_more: 更多设置
+      bv_placeholder: BV1...
+      tap_to_play: 点击播放

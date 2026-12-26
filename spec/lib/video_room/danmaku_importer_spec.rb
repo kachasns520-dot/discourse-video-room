@@ -48,4 +48,35 @@ RSpec.describe VideoRoom::DanmakuImporter do
     expect(rows.pluck(:source_video_id)).to contain_exactly("BV1aUsH6jEAV", "BV1xx411c7mD")
   end
 
+  it "refreshes the body on re-import but keeps created_at and user_id" do
+    described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "300"))
+    row = VideoRoom::Danmaku.find_by!(source_uid: "bilibili:300")
+    row.update_columns(created_at: 3.days.ago, user_id: user.id + 1000, body: "old")
+
+    result = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "300", body: "new body"))
+
+    expect(result.inserted).to eq(0)
+    expect(row.reload.body).to eq("new body")
+    expect(row.user_id).to eq(user.id + 1000)
+    expect(row.created_at.to_i).to eq(3.days.ago.to_i)
+  end
+
+  it "stops adding new rows once the per-video cap is reached" do
+    SiteSetting.video_room_danmaku_max_per_video = 1
+    data = {
+      entries: [
+        { at_ms: 1000, style: 0, color: "#ffffff", body: "a", dmid: "1", user_hash: "h" },
+        { at_ms: 2000, style: 0, color: "#ffffff", body: "b", dmid: "2", user_hash: "h" },
+      ],
+      cid: 1,
+      part: "P1",
+      duration: 60,
+    }
+
+    result = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data:)
+
+    expect(result.inserted).to eq(1)
+    expect(result.fetched).to eq(2)
+    expect(VideoRoom::Danmaku.where(topic_id: topic.id).count).to eq(1)
+  end
 end

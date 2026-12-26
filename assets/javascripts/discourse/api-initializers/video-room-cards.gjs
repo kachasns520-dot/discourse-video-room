@@ -26,6 +26,9 @@ export default apiInitializer((api) => {
   );
 
   const inVideoCategory = () => {
+    if (!siteSettings.video_room_enabled) {
+      return false;
+    }
     const target = Number(siteSettings.video_room_category);
     if (!target) {
       return false;

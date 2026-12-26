@@ -16,6 +16,13 @@ class ReviewableVideoRoomDanmaku < Reviewable
     { agree_and_keep_hidden: :agree_and_delete }
   end
 
+  # 审核动作文案的命名空间由 type_source 决定（discourse_video_room.reviewables.actions.*）。
+  # 核心按「插件此刻是否启用」来推算，插件总开关关着时创建的审核项会被写成 unknown，
+  # 之后打开 /review 就到处 translation missing；这里直接写死成插件名。
+  def set_type_source
+    self.type_source = "discourse-video-room"
+  end
+
   def danmaku
     @danmaku ||= VideoRoom::Danmaku.find_by(id: target_id)
   end

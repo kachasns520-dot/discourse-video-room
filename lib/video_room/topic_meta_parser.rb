@@ -86,9 +86,11 @@ module ::VideoRoom
       if node
         src = node["data-video-src"].to_s
         return nil if src.blank?
+        thumbnail = node["data-video-thumbnail"].presence
+        thumbnail = nil unless thumbnail.nil? || ::VideoRoom::VideoHosts.allowed_cover_url?(thumbnail)
         return Result.new(
           kind: "file",
-          cover_url: node["data-video-thumbnail"].presence,
+          cover_url: thumbnail,
           source_url: src,
         )
       end
@@ -99,8 +101,12 @@ module ::VideoRoom
 
       src = video["src"].presence || video.at_css("source[src]")&.[]("src").presence
       return nil if src.blank? || !MEDIA_FILE.match?(src.split(/[?#]/).first.to_s)
+      return nil unless ::VideoRoom::VideoHosts.allowed_media_url?(src)
 
-      Result.new(kind: "file", cover_url: video["poster"].presence, source_url: src)
+      poster = video["poster"].presence
+      poster = nil unless poster.nil? || ::VideoRoom::VideoHosts.allowed_cover_url?(poster)
+
+      Result.new(kind: "file", cover_url: poster, source_url: src)
     end
 
     def parse_youtube(doc)

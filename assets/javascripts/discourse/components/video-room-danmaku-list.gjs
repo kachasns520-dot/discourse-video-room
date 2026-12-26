@@ -7,6 +7,7 @@ import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import didUpdate from "@ember/render-modifiers/modifiers/did-update";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";
 import { service } from "@ember/service";
+import { trustHTML } from "@ember/template";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
@@ -99,13 +100,13 @@ export default class VideoRoomDanmakuList extends Component {
   @tracked windowStart = 0;
   @tracked windowEnd = 0;
   @tracked viewportHeight = 240;
-  scrollTop = 0;
   @tracked pendingCount = 0;
   @tracked loading = false;
   @tracked error = false;
   // 自动跟随播放进度：面板开着时对一次表，当前那条快出可视区才滚。
   @tracked following = true;
   @tracked activeIndex = -1;
+  scrollTop = 0;
   followTimer = null;
   // 上一次由我们设定的 scrollTop：差值一大就说明是用户自己滑的
   programmaticTop = -1;
@@ -137,7 +138,7 @@ export default class VideoRoomDanmakuList extends Component {
   }
 
   get spacerStyle() {
-    return `height: ${this.total * ROW_HEIGHT}px;`;
+    return trustHTML(`height: ${this.total * ROW_HEIGHT}px;`);
   }
 
   get rows() {
@@ -152,7 +153,7 @@ export default class VideoRoomDanmakuList extends Component {
         row,
         revision,
         key: row ? `row-${row.id}` : `slot-${index}`,
-        style: `top: ${index * ROW_HEIGHT}px;`,
+        style: trustHTML(`top: ${index * ROW_HEIGHT}px;`),
       };
     });
   }
@@ -185,7 +186,9 @@ export default class VideoRoomDanmakuList extends Component {
   }
 
   get popoverStyle() {
-    return `top: ${((this.popover?.index ?? 0) + 1) * ROW_HEIGHT}px;`;
+    return trustHTML(
+      `top: ${((this.popover?.index ?? 0) + 1) * ROW_HEIGHT}px;`
+    );
   }
 
   @action
@@ -375,8 +378,6 @@ export default class VideoRoomDanmakuList extends Component {
     }
   }
 
-  // ---- 跟随采样：只在「列表开着 + 视频在播 + 页面可见 + 当前屏」时跑 ----
-
   startSampling() {
     this.setCadence(500);
   }
@@ -496,7 +497,8 @@ export default class VideoRoomDanmakuList extends Component {
     const top = index * ROW_HEIGHT;
     const current = element.scrollTop;
     const outside =
-      top < current + ROW_HEIGHT * 2 || top > current + viewport - ROW_HEIGHT * 2;
+      top < current + ROW_HEIGHT * 2 ||
+      top > current + viewport - ROW_HEIGHT * 2;
     if (!outside && !animate) {
       return;
     }
@@ -921,7 +923,10 @@ export default class VideoRoomDanmakuList extends Component {
                 disabled={{this.loading}}
                 type="button"
                 {{on "click" this.mergePending}}
-              >{{i18n "video_room.new_danmaku" count=this.pendingCount}}</button>
+              >{{i18n
+                  "video_room.new_danmaku"
+                  count=this.pendingCount
+                }}</button>
             {{/if}}
             {{#if this.loading}}<span>{{i18n
                   "video_room.list_loading"
@@ -959,7 +964,10 @@ export default class VideoRoomDanmakuList extends Component {
               <div class="dm-list__slot" style={{entry.style}}>
                 {{#if entry.row}}
                   {{#let entry.row as |row|}}
-                    <div class="dm-list__row {{if (eq entry.index this.activeIndex) 'is-current'}}">
+                    <div
+                      class="dm-list__row
+                        {{if (eq entry.index this.activeIndex) 'is-current'}}"
+                    >
                       <button
                         class="dm-list__time"
                         title={{i18n "video_room.seek_to_here"}}
@@ -991,7 +999,7 @@ export default class VideoRoomDanmakuList extends Component {
                           type="button"
                           {{on "click" (fn this.askRemove row entry.index)}}
                         >
-                          {{dIcon "trash-alt"}}
+                          {{dIcon "trash-can"}}
                         </button>
                       {{else}}
                         <button
@@ -1037,7 +1045,7 @@ export default class VideoRoomDanmakuList extends Component {
                           type="button"
                           {{on "click" (fn this.askRemove row)}}
                         >
-                          {{dIcon "trash-alt"}}<span>{{i18n
+                          {{dIcon "trash-can"}}<span>{{i18n
                               "video_room.remove"
                             }}</span>
                         </button>

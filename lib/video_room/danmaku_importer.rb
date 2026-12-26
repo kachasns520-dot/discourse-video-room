@@ -6,6 +6,9 @@ module ::VideoRoom
   class DanmakuImporter
     BATCH_SIZE = 500
     UNIQUE_INDEX = "idx_vr_danmaku_source_uid"
+    UPDATE_COLUMNS = %i[
+      body at_ms style color source_kind source_video_id source_page source_user_hash source_fingerprint
+    ].freeze
     Result = Struct.new(:fetched, :inserted, :cid, :part, :duration, keyword_init: true)
 
     def self.call(topic:, video_index:, bvid:, page:, offset_ms:, user:, data:)
@@ -27,19 +30,56 @@ module ::VideoRoom
       max_at_ms = ::VideoRoom::VideoBounds.max_at_ms(@topic, @video_index)
       rows = entries.filter_map { |entry| row_for(entry, max_at_ms) }.uniq { |row| row[:source_uid] }
       inserted = 0
-      rows.each_slice(BATCH_SIZE) do |batch|
-        ::VideoRoom::Danmaku.transaction do
-          adopt_legacy_rows(batch)
+      ::VideoRoom::Danmaku.transaction do
+        adopt_legacy_rows(rows)
+        existing = existing_keys(rows)
+        rows = trim_to_capacity(rows, existing)
+        inserted = rows.count { |row| existing.exclude?(row_key(row)) }
+        rows.each_slice(BATCH_SIZE) do |batch|
           # 用 upsert：同一批弹幕再导一次时更新样式/颜色/时间，而不是整条跳过。
-          # 这样改过解析规则后，重导就能把历史行修正回来。
-          result = ::VideoRoom::Danmaku.upsert_all(batch, unique_by: UNIQUE_INDEX, returning: %w[id])
-          inserted += result.length
+          # update_only 只覆盖来自 B 站的字段，created_at / user_id 属于本地行，
+          # 重导不能把它们冲掉；新增数另行按 upsert 前是否已存在来算（never count updates）。
+          ::VideoRoom::Danmaku.upsert_all(batch, unique_by: UNIQUE_INDEX, update_only: UPDATE_COLUMNS)
         end
       end
       Result.new(fetched: entries.size, inserted: inserted, cid: @data[:cid], part: @data[:part], duration: @data[:duration])
     end
 
     private
+
+    def row_key(row)
+      [row[:source_video_id].to_s, row[:source_uid].to_s]
+    end
+
+    def existing_keys(rows)
+      return [] if rows.empty?
+
+      video_ids = rows.map { |row| row[:source_video_id] }.uniq
+      uids = rows.map { |row| row[:source_uid] }.uniq
+      ::VideoRoom::Danmaku
+        .where(topic_id: @topic.id, source_video_id: video_ids, source_uid: uids)
+        .pluck(:source_video_id, :source_uid)
+        .map { |video_id, uid| [video_id.to_s, uid.to_s] }
+    end
+
+    # 单集上限：已存在的行允许更新（不新增占用），新行按剩余容量截断。
+    def trim_to_capacity(rows, existing)
+      limit = SiteSetting.video_room_danmaku_max_per_video.to_i
+      return rows if limit <= 0
+
+      current = ::VideoRoom::Danmaku.where(topic_id: @topic.id, video_index: @video_index).count
+      remaining = [limit - current, 0].max
+      rows.select do |row|
+        if existing.include?(row_key(row))
+          true
+        elsif remaining.positive?
+          remaining -= 1
+          true
+        else
+          false
+        end
+      end
+    end
 
     def row_for(entry, max_at_ms)
       at_ms = entry[:at_ms].to_i + @offset_ms
@@ -73,8 +113,8 @@ module ::VideoRoom
       color.match?(/\A#[0-9a-f]{6}\z/) ? color : ::VideoRoom::Danmaku::FREE_COLOR
     end
 
-    def adopt_legacy_rows(batch)
-      batch.each do |row|
+    def adopt_legacy_rows(rows)
+      rows.each do |row|
         next if row[:source_uid].to_s.start_with?("legacy:")
         ::VideoRoom::Danmaku
           .where(topic_id: @topic.id, video_index: @video_index, at_ms: row[:at_ms], body: row[:body], style: row[:style], color: row[:color])

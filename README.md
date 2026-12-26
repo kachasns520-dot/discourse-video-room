@@ -22,6 +22,35 @@ Discourse 的视频房间插件：整屏播放页（桌面双栏 / 手机竖滑�
 - `video_room_enabled` 总开关
 - `video_room_category` 视频房间读取的分类
 - `video_room_danmaku_*` 弹幕相关（开关、分类、长度、信任等级、彩色群组、限流）
+  - 发送限流 `video_room_danmaku_rate_limit`（默认 10 条/分钟/人）
+  - 单集总上限 `video_room_danmaku_max_per_video`（默认 50000，0 = 不限；用户发送与 B 站导入都算）
+  - 单用户每日上限 `video_room_danmaku_daily_limit`（默认 500，0 = 不限；只算手动发送）
+  - 同屏显示上限 `video_room_danmaku_max_onscreen`（默认 200，0 = 不限；手机窄屏自动折半，只影响显示）
+  - 管理员导入限流 `video_room_danmaku_import_rate_limit`（默认 5 次/分钟）
+- `video_room_allowed_video_hosts` 外站视频文件白名单（服务端解析与前端渲染都会执行）
+- `video_room_post_expand_lines` 视频帖首楼正文默认折叠行数
+
+## 弹幕显示
+
+- 滚动弹幕占满轨道时不再叠在一起；顶部 / 底部固定弹幕最多各 3 行；同屏超出上限的弹幕先不上屏，仍在弹幕列表里。
+- 观众偏好存在浏览器本地（`video-room:danmaku-prefs`）：不透明度、速度、显示区域、字号（小 / 中 / 大）。
+- 观众端屏蔽：按类型（滚动 / 顶部 / 底部 / 彩色）、关键词、发送者；点弹幕的菜单里可直接屏蔽发送者。
+- iOS Safari 自动播放被拒时会显示「点击播放」，不会静默黑屏。
+
+## 安全
+
+- 所有对外下载（B 站封面 / 接口 / 弹幕）统一走 `VideoRoom::SafeHttp`：只允许白名单域名，
+  解析后拦截内网与云元数据地址（127/8、10/8、172.16/12、192.168/16、169.254/16、100.64/10、
+  IPv6 回环等），禁止重定向，流式大小上限，图片校验魔数。
+- 服务端解析分集与封面时强制执行 `video_room_allowed_video_hosts`；外站 poster / 未授权 file 地址不入库。
+- 弹幕正文只按纯文本渲染（canvas / Glimmer 文本插值），颜色只接受 `#rrggbb`。
+- 插件在 `plugin.rb` 里登记了 `frame_src` / `media_src` 的 CSP 扩展（当前核心版本会忽略，为后续收紧准备）。
+
+## 升级与回滚
+
+- 从 0.4.0 升级：启用插件后会跑 7 个已有迁移（均已带可重入守卫），无需手工操作。
+- 回滚：发布前快照见测试站 `/root/plugin-backups/discourse-video-room-pre-1.0.0-20261226/`，
+  内含 git bundle、工作树 tar、插件表 SQL 与 `RESTORE.md`。
 
 ## 内容审核
 
@@ -86,5 +115,14 @@ mp4/webm/mov/ogv 继续使用核心 VideoOnebox，视频房间前端仍检查同
 ## 测试
 
     # 后端
-    LOAD_PLUGINS=1 bin/rspec plugins/discourse-video-room/spec
-    # 前端：先构建 test assets，再打开 /tests?target=discourse-video-room
+    RAILS_ENV=test LOAD_PLUGINS=1 bin/rspec plugins/discourse-video-room/spec
+    # 后端风格
+    bin/rubocop plugins/discourse-video-room
+    # 前端 lint（在插件目录里，使用 /src/node_modules/.bin）
+    eslint assets/javascripts test/javascripts
+    stylelint 'assets/stylesheets/**/*.scss' --allow-empty-input
+    prettier 'assets/stylesheets/**/*.scss' '{assets,test}/javascripts/**/*.{js,gjs}' --check
+    # 前端测试：先停 watcher，构建 test assets，再跑 QUnit
+    RAILS_ENV=test LOAD_PLUGINS=1 script/assemble_ember_build.rb
+    RAILS_ENV=test LOAD_PLUGINS=1 QUNIT_REUSE_BUILD=1 bin/qunit --standalone --target discourse-video-room
+    # 或打开 /tests?target=discourse-video-room

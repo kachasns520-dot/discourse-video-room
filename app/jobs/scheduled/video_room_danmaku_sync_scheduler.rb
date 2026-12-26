@@ -5,6 +5,10 @@ module ::Jobs
     every 1.minute
 
     def execute(_args)
+      return unless SiteSetting.video_room_enabled && SiteSetting.video_room_danmaku_enabled
+      return if ::VideoRoom::BilibiliDanmaku.circuit_open?
+
+      ::VideoRoom::DanmakuSyncRun.where("created_at < ?", 30.days.ago).delete_all
       now = Time.zone.now
       ::VideoRoom::DanmakuSyncSubscription.enabled
         .where("next_sync_at IS NULL OR next_sync_at <= ?", now)
