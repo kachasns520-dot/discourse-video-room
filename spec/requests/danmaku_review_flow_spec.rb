@@ -18,7 +18,12 @@ RSpec.describe "VideoRoom 举报与审核链路" do
   def post_danmaku(body)
     sign_in(author)
     post "/video-room/danmaku/#{topic.id}/0.json",
-         params: { body: body, at_ms: 0, style: "scroll", color: "#ffffff" }
+         params: {
+           body: body,
+           at_ms: 0,
+           style: "scroll",
+           color: "#ffffff",
+         }
     VideoRoom::Danmaku.last
   end
 
@@ -31,8 +36,7 @@ RSpec.describe "VideoRoom 举报与审核链路" do
     reviewable = ReviewableVideoRoomDanmaku.last
     expect(reviewable.target).to eq(danmaku)
 
-    actions =
-      reviewable.actions_for(admin.guardian, {}).to_a.map { |a| a.id.split("-").last }
+    actions = reviewable.actions_for(admin.guardian, {}).to_a.map { |a| a.id.split("-").last }
     expect(actions).to include("agree_and_delete")
     expect(actions).to include("disagree")
   end
@@ -54,7 +58,12 @@ RSpec.describe "VideoRoom 举报与审核链路" do
 
     sign_in(author)
     post "/video-room/danmaku/#{topic.id}/0.json",
-         params: { body: "please reviewme", at_ms: 0, style: "scroll", color: "#ffffff" }
+         params: {
+           body: "please reviewme",
+           at_ms: 0,
+           style: "scroll",
+           color: "#ffffff",
+         }
     expect(response.status).to eq(201)
 
     danmaku = VideoRoom::Danmaku.last
@@ -75,7 +84,12 @@ RSpec.describe "VideoRoom 举报与审核链路" do
     Fabricate(:watched_word, word: "reviewme", action: WatchedWord.actions[:require_approval])
     sign_in(author)
     post "/video-room/danmaku/#{topic.id}/0.json",
-         params: { body: "请 reviewme", at_ms: 0, style: "scroll", color: "#ffffff" }
+         params: {
+           body: "请 reviewme",
+           at_ms: 0,
+           style: "scroll",
+           color: "#ffffff",
+         }
     danmaku = VideoRoom::Danmaku.last
 
     ReviewableVideoRoomDanmaku.last.perform_agree_and_delete(admin, {})

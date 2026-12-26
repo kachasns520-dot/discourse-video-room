@@ -28,8 +28,7 @@ module ::Jobs
 
       batch = args["batch"].to_i
 
-      episodes =
-        ::VideoRoom::Episode.where(topic_id: topic_id).order(:position).to_a
+      episodes = ::VideoRoom::Episode.where(topic_id: topic_id).order(:position).to_a
       missing = episodes.select(&:cover_missing?).first(BATCH_SIZE)
       post = ::Post.find_by(topic_id: topic_id, post_number: 1)
 
@@ -55,8 +54,7 @@ module ::Jobs
       #
       # 判据用「这一批有没有真的新增封面」而不是「还剩几条」：
       # 抓失败的那几条会一直留在 missing 里，只看剩余条数会无限排队。
-      still_missing =
-        ::VideoRoom::Episode.where(topic_id: topic_id).select(&:cover_missing?)
+      still_missing = ::VideoRoom::Episode.where(topic_id: topic_id).select(&:cover_missing?)
       return if still_missing.blank?
       return if batch + 1 >= MAX_BATCHES
       return if missing.empty?
@@ -74,11 +72,12 @@ module ::Jobs
 
       # 帖子封面「地址在、文件没了」（孤儿上传被清理）同样算缺：
       # 先用本帖第一张还好的分集封面顶上，没有才重新抓。
-      first = ::VideoRoom::Episode
-        .where(topic_id: topic_id)
-        .where.not(cover_url: [nil, ""])
-        .to_a
-        .find { |episode| file_present?(episode.cover_url) }
+      first =
+        ::VideoRoom::Episode
+          .where(topic_id: topic_id)
+          .where.not(cover_url: [nil, ""])
+          .to_a
+          .find { |episode| file_present?(episode.cover_url) }
 
       if first
         meta.update_columns(cover_url: first.cover_url)

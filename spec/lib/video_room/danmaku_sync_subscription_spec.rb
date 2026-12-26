@@ -47,12 +47,7 @@ RSpec.describe VideoRoom::DanmakuSyncSubscription do
 
   describe ".reconcile_topic!" do
     def create_target(kind:, video_id:)
-      VideoRoom::Episode.create!(
-        topic_id: topic.id,
-        position: 0,
-        kind:,
-        video_id:,
-      )
+      VideoRoom::Episode.create!(topic_id: topic.id, position: 0, kind:, video_id:)
     end
 
     it "keeps a YouTube target subscription even when the BV differs from the target video id" do
@@ -63,7 +58,9 @@ RSpec.describe VideoRoom::DanmakuSyncSubscription do
 
       expect(subscription.reload.enabled).to eq(true)
       expect(subscription.disabled_reason).to be_nil
-      expect(subscription.episode_id).to eq(VideoRoom::Episode.find_by(topic_id: topic.id, position: 0).id)
+      expect(subscription.episode_id).to eq(
+        VideoRoom::Episode.find_by(topic_id: topic.id, position: 0).id,
+      )
     end
 
     it "keeps a local m3u8 target subscription when its playback URL changes" do
@@ -91,7 +88,11 @@ RSpec.describe VideoRoom::DanmakuSyncSubscription do
     it "re-enables a subscription that was wrongly disabled by the old target-kind check" do
       episode = create_target(kind: "youtube", video_id: "dQw4w9WgXcQ")
       subscription = create_subscription(episode_id: episode.id)
-      subscription.update_columns(enabled: false, disabled_reason: "video_changed", next_sync_at: nil)
+      subscription.update_columns(
+        enabled: false,
+        disabled_reason: "video_changed",
+        next_sync_at: nil,
+      )
 
       described_class.reconcile_topic!(topic)
 
@@ -105,5 +106,4 @@ RSpec.describe VideoRoom::DanmakuSyncSubscription do
 
     expect(described_class.enabled).to include(subscription)
   end
-
 end

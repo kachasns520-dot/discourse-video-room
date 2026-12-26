@@ -43,7 +43,9 @@ RSpec.describe Jobs::VideoRoomDanmakuSyncScheduler do
   end
 
   it "does nothing when the bilibili circuit breaker is open" do
-    VideoRoom::BilibiliDanmaku::CIRCUIT_THRESHOLD.times { VideoRoom::BilibiliDanmaku.record_failure! }
+    VideoRoom::BilibiliDanmaku::CIRCUIT_THRESHOLD.times do
+      VideoRoom::BilibiliDanmaku.record_failure!
+    end
     before_time = subscription.next_sync_at
 
     described_class.new.execute({})

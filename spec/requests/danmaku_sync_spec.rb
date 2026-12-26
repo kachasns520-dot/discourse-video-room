@@ -22,7 +22,11 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
 
   it "enables sync on a YouTube target with an independent Bilibili source" do
     post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
-         params: { bvid: "BV1aUsH6jEAV", page: 2, offset_ms: 1500 }
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 2,
+           offset_ms: 1500,
+         }
 
     expect(response.status).to eq(200)
     payload = response.parsed_body["subscription"]
@@ -39,7 +43,11 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
   end
 
   it "uses the existing subscription's BV when the switch sends no BV" do
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
     expect(response.status).to eq(200)
 
     post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { page: 3, offset_ms: 500 }
@@ -49,13 +57,23 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
   end
 
   it "switches BV on the same target without creating a second subscription" do
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
     expect(response.status).to eq(200)
 
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1xx411c7mD", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1xx411c7mD",
+           page: 1,
+         }
     expect(response.status).to eq(200)
     expect(VideoRoom::DanmakuSyncSubscription.where(topic_id: topic.id).count).to eq(1)
-    expect(VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).bvid).to eq("BV1xx411c7mD")
+    expect(
+      VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).bvid,
+    ).to eq("BV1xx411c7mD")
   end
 
   it "requires a BV when a non-Bilibili target has no saved subscription" do
@@ -69,14 +87,22 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
   it "works when the target is a local m3u8 episode" do
     episode.update!(kind: "file", video_id: "/kpv-test/master.m3u8")
 
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
 
     expect(response.status).to eq(200)
     expect(response.parsed_body.dig("subscription", "bvid")).to eq("BV1aUsH6jEAV")
   end
 
   it "queues a manual sync for the target" do
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
     expect(response.status).to eq(200)
 
     post "/video-room/danmaku_sync/#{topic.id}/0/run.json"
@@ -85,18 +111,25 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
   end
 
   it "returns imported Bilibili rows from a YouTube target through the danmaku API" do
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
     expect(response.status).to eq(200)
 
     allow(VideoRoom::BilibiliDanmaku).to receive(:fetch).and_return(
-      entries: [{ at_ms: 1000, style: 0, color: "#ffffff", body: "hello", dmid: "123", user_hash: "hash" }],
+      entries: [
+        { at_ms: 1000, style: 0, color: "#ffffff", body: "hello", dmid: "123", user_hash: "hash" },
+      ],
       cid: 1,
       part: "P1",
       duration: 60,
     )
 
     Jobs::VideoRoomSyncDanmaku.new.execute(
-      "subscription_id" => VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).id,
+      "subscription_id" =>
+        VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).id,
     )
 
     get "/video-room/danmaku/#{topic.id}/0.json"
@@ -107,14 +140,24 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
   it "works when the target is a local mp4 episode" do
     episode.update!(kind: "file", video_id: "/uploads/test.mp4")
 
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1aUsH6jEAV", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1aUsH6jEAV",
+           page: 1,
+         }
 
     expect(response.status).to eq(200)
     expect(response.parsed_body.dig("subscription", "bvid")).to eq("BV1aUsH6jEAV")
   end
 
   it "moves a source subscription instead of colliding with the old source identity" do
-    second = VideoRoom::Episode.create!(topic_id: topic.id, position: 1, kind: "youtube", video_id: "abc123")
+    second =
+      VideoRoom::Episode.create!(
+        topic_id: topic.id,
+        position: 1,
+        kind: "youtube",
+        video_id: "abc123",
+      )
     VideoRoom::DanmakuSyncSubscription.create!(
       topic_id: topic.id,
       episode_id: second.id,
@@ -126,11 +169,17 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
       created_by_id: admin.id,
     )
 
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1xx411c7mD", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1xx411c7mD",
+           page: 1,
+         }
 
     expect(response.status).to eq(200)
     expect(VideoRoom::DanmakuSyncSubscription.where(topic_id: topic.id).count).to eq(1)
-    expect(VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).bvid).to eq("BV1xx411c7mD")
+    expect(
+      VideoRoom::DanmakuSyncSubscription.find_by(topic_id: topic.id, video_index: 0).bvid,
+    ).to eq("BV1xx411c7mD")
   end
 
   it "hides rows from the previous BV after switching the subscription source" do
@@ -159,7 +208,11 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
       source_uid: "bilibili:new",
     )
 
-    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json", params: { bvid: "BV1xx411c7mD", page: 1 }
+    post "/video-room/danmaku_sync/#{topic.id}/0/enable.json",
+         params: {
+           bvid: "BV1xx411c7mD",
+           page: 1,
+         }
     expect(response.status).to eq(200)
 
     get "/video-room/danmaku/#{topic.id}/0.json"
@@ -167,5 +220,4 @@ RSpec.describe "VideoRoom continuous danmaku sync" do
     expect(bodies).to include("new source")
     expect(bodies).not_to include("old source")
   end
-
 end

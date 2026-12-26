@@ -120,12 +120,20 @@ RSpec.describe VideoRoom::DanmakuController do
 
       2.times do |i|
         post "/video-room/danmaku/#{topic.id}/0.json",
-             params: { body: "n#{i}", at_ms: i, style: "scroll" }
+             params: {
+               body: "n#{i}",
+               at_ms: i,
+               style: "scroll",
+             }
         expect(response.status).to eq(201)
       end
 
       post "/video-room/danmaku/#{topic.id}/0.json",
-           params: { body: "over", at_ms: 9, style: "scroll" }
+           params: {
+             body: "over",
+             at_ms: 9,
+             style: "scroll",
+           }
       expect(response.status).to eq(429)
     ensure
       RateLimiter.disable
@@ -183,8 +191,7 @@ RSpec.describe VideoRoom::DanmakuController do
 
     it "refuses flagging your own danmaku" do
       sign_in(user)
-      post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json",
-           params: { reason: "x" }
+      post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json", params: { reason: "x" }
       expect(response.status).to eq(422)
     end
 
@@ -192,8 +199,7 @@ RSpec.describe VideoRoom::DanmakuController do
       other = Fabricate(:user)
       sign_in(other)
       expect {
-        post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json",
-             params: { reason: "spam" }
+        post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json", params: { reason: "spam" }
       }.to change { ReviewableVideoRoomDanmaku.count }.by(1)
       expect(response.status).to eq(200)
     end

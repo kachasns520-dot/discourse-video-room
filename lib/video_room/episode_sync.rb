@@ -65,17 +65,10 @@ module ::VideoRoom
       end
 
       # 先记下已经抓到的封面/时长，重新解析时不能把它们冲掉
-      existing =
-        ::VideoRoom::Episode
-          .where(topic_id: @topic.id)
-          .index_by(&:position)
+      existing = ::VideoRoom::Episode.where(topic_id: @topic.id).index_by(&:position)
 
       rows.each_with_index do |row, index|
-        episode =
-          ::VideoRoom::Episode.find_or_initialize_by(
-            topic_id: @topic.id,
-            position: index,
-          )
+        episode = ::VideoRoom::Episode.find_or_initialize_by(topic_id: @topic.id, position: index)
 
         episode.kind = row[:kind]
         episode.video_id = row[:video_id]
@@ -83,22 +76,15 @@ module ::VideoRoom
         episode.cover_url = row[:cover] if row[:cover].present?
 
         # 旧的保留值不能用新解析的空值覆盖
-        if episode.title.blank?
-          episode.title = existing[index]&.title
-        end
-        if episode.cover_url.blank?
-          episode.cover_url = existing[index]&.cover_url
-        end
+        episode.title = existing[index]&.title if episode.title.blank?
+        episode.cover_url = existing[index]&.cover_url if episode.cover_url.blank?
         episode.duration_ms ||= existing[index]&.duration_ms
 
         episode.save! if episode.new_record? || episode.changed?
       end
 
       # 集数变少时把多余的删掉
-      ::VideoRoom::Episode
-        .where(topic_id: @topic.id)
-        .where("position >= ?", rows.size)
-        .delete_all
+      ::VideoRoom::Episode.where(topic_id: @topic.id).where("position >= ?", rows.size).delete_all
 
       # B 站那几集没有封面（卡片没图、或只有纯链接）时排队去抓。
       # 一次只排一个任务：后台按帖抓一次，再把结果回填到缺封面的集。
@@ -113,8 +99,7 @@ module ::VideoRoom
     private
 
     def enqueue_cover_fetch
-      missing =
-        ::VideoRoom::Episode.where(topic_id: @topic.id).select(&:cover_missing?)
+      missing = ::VideoRoom::Episode.where(topic_id: @topic.id).select(&:cover_missing?)
       return if missing.empty?
 
       ::Jobs.enqueue(:video_room_fetch_cover, topic_id: @topic.id)
@@ -208,8 +193,7 @@ module ::VideoRoom
       return nil if card.nil?
 
       image =
-        card.at_css(".aspect-image img") || card.at_css(".onebox-body img") ||
-          card.at_css("img")
+        card.at_css(".aspect-image img") || card.at_css(".onebox-body img") || card.at_css("img")
       image&.[]("src").presence
     end
 
@@ -230,22 +214,14 @@ module ::VideoRoom
     # 前端拿它当 <video src>，与从正文直接解析出来的那条完全一致。
     # 以前这里留空，前端只能退回自己去解析正文，标题与封面就又丢了。
     def file_row(node, src: nil)
-      src ||=
-        node["src"].presence || node.at_css("source[src]")&.[]("src").presence
-      if src.blank? || !MEDIA_FILE.match?(src.split(/[?#]/).first.to_s)
-        return nil
-      end
+      src ||= node["src"].presence || node.at_css("source[src]")&.[]("src").presence
+      return nil if src.blank? || !MEDIA_FILE.match?(src.split(/[?#]/).first.to_s)
       return nil unless ::VideoRoom::VideoHosts.allowed_media_url?(src)
 
       poster = node["poster"].presence
       poster = nil unless poster.nil? || ::VideoRoom::VideoHosts.allowed_cover_url?(poster)
 
-      {
-        kind: "file",
-        video_id: src,
-        title: node["title"].presence,
-        cover: poster,
-      }
+      { kind: "file", video_id: src, title: node["title"].presence, cover: poster }
     end
 
     # 「01 BABYMONSTER · INTRO + DESERVE + CHOOM」这一段就是这一集的标题。

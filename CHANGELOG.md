@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 — 2026-12-26
+
+CI 与发布工程修复（功能与 1.0.1 相同）：
+
+- 升级前端 lint 依赖到 `@discourse/lint-configs ^3.9.1` 并重建 `pnpm-lock.yaml`，修复 CI
+  `pnpm install --frozen-lockfile` 报 lockfile 过期（`ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`）。
+- 按 Ember 7 内置模板关键字迁移：移除 `fn` / `on` 的显式导入，修复新版 ESLint
+  `discourse/ember-keywords` 与 `no-undef` 报错。
+- 给 6 个插件模型补全 `annotaterb` schema 注释，修复 CI `Check Annotations`。
+- 用 `stree` 统一插件 Ruby 代码格式，`bundle exec stree check` 0 警告。
+
 ## 1.0.1 — 2026-12-26
 
 PC 房间页（`/video-room`）交互修复：

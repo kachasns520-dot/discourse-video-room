@@ -83,7 +83,9 @@ RSpec.describe "VideoRoom 弹幕安全检查" do
 
       sign_in(user)
       post "/video-room/danmaku/#{topic.id}/0/#{danmaku.id}/flag.json",
-           params: { reason: "<script>alert(1)</script>" }
+           params: {
+             reason: "<script>alert(1)</script>",
+           }
 
       expect(response.status).to eq(200)
       expect(ReviewableVideoRoomDanmaku.last.payload["reason"]).to eq("inappropriate")
@@ -96,18 +98,33 @@ RSpec.describe "VideoRoom 弹幕安全检查" do
 
       sign_in(user)
       post "/video-room/danmaku/#{topic.id}/0.json",
-           params: { body: "this has badword inside", at_ms: 0, style: "scroll", color: "#ffffff" }
+           params: {
+             body: "this has badword inside",
+             at_ms: 0,
+             style: "scroll",
+             color: "#ffffff",
+           }
 
       expect(response.status).to eq(422)
       expect(VideoRoom::Danmaku.where("body LIKE ?", "%badword%")).to be_empty
     end
 
     it "命中替换词的弹幕落库前就被换掉" do
-      Fabricate(:watched_word, word: "damn", action: WatchedWord.actions[:censor], replacement: "***")
+      Fabricate(
+        :watched_word,
+        word: "damn",
+        action: WatchedWord.actions[:censor],
+        replacement: "***",
+      )
 
       sign_in(user)
       post "/video-room/danmaku/#{topic.id}/0.json",
-           params: { body: "what a damn thing", at_ms: 0, style: "scroll", color: "#ffffff" }
+           params: {
+             body: "what a damn thing",
+             at_ms: 0,
+             style: "scroll",
+             color: "#ffffff",
+           }
 
       expect(response.status).to eq(201)
       # 替换成什么由核心决定（现在是 ■），这里只要求原文不再出现
@@ -119,7 +136,12 @@ RSpec.describe "VideoRoom 弹幕安全检查" do
 
       sign_in(user)
       post "/video-room/danmaku/#{topic.id}/0.json",
-           params: { body: "please reviewme", at_ms: 0, style: "scroll", color: "#ffffff" }
+           params: {
+             body: "please reviewme",
+             at_ms: 0,
+             style: "scroll",
+             color: "#ffffff",
+           }
 
       expect(response.status).to eq(201)
       danmaku = VideoRoom::Danmaku.last

@@ -19,7 +19,12 @@ RSpec.describe "VideoRoom 弹幕实时推送" do
       MessageBus.track_publish("/video-room/danmaku/#{topic.id}/0") do
         sign_in(user)
         post "/video-room/danmaku/#{topic.id}/0.json",
-             params: { body: "hi there", at_ms: 0, style: "scroll", color: "#ffffff" }
+             params: {
+               body: "hi there",
+               at_ms: 0,
+               style: "scroll",
+               color: "#ffffff",
+             }
         expect(response.status).to eq(201)
       end
 
@@ -36,7 +41,12 @@ RSpec.describe "VideoRoom 弹幕实时推送" do
       MessageBus.track_publish("/video-room/danmaku/#{topic.id}/0") do
         sign_in(user)
         post "/video-room/danmaku/#{topic.id}/0.json",
-             params: { body: "please reviewme", at_ms: 0, style: "scroll", color: "#ffffff" }
+             params: {
+               body: "please reviewme",
+               at_ms: 0,
+               style: "scroll",
+               color: "#ffffff",
+             }
         expect(response.status).to eq(201)
       end
 

@@ -15,7 +15,12 @@ RSpec.describe VideoRoom::CoverFetcher do
 
   describe ".fetch!" do
     it "已有封面时直接返回，不再抓" do
-      meta = build_meta(kind: "bilibili", source_url: "https://www.bilibili.com/video/BV1xx411c7mD", cover_url: "/uploads/x.jpg")
+      meta =
+        build_meta(
+          kind: "bilibili",
+          source_url: "https://www.bilibili.com/video/BV1xx411c7mD",
+          cover_url: "/uploads/x.jpg",
+        )
 
       expect(described_class.fetch!(meta)).to eq("/uploads/x.jpg")
     end
@@ -55,12 +60,8 @@ RSpec.describe VideoRoom::CoverFetcher do
       allow(fetcher).to receive(:upload).and_return("/uploads/default/original/2X/aa/a.jpg")
 
       expect(fetcher.fetch!).to eq("/uploads/default/original/2X/aa/a.jpg")
-      expect(fetcher).to have_received(:upload).with(
-        "https://i0.hdslb.com/bfs/a.jpg",
-        post: post,
-      )
+      expect(fetcher).to have_received(:upload).with("https://i0.hdslb.com/bfs/a.jpg", post: post)
     end
-
   end
 
   describe "bvid 解析" do
@@ -69,7 +70,9 @@ RSpec.describe VideoRoom::CoverFetcher do
       fetcher = described_class.new(meta)
 
       allow(fetcher).to receive(:from_api).and_return(nil)
-      allow(fetcher).to receive(:from_mobile_page).with("BV1fgyWzfE1F").and_return("https://i0.hdslb.com/x.jpg")
+      allow(fetcher).to receive(:from_mobile_page).with("BV1fgyWzfE1F").and_return(
+        "https://i0.hdslb.com/x.jpg",
+      )
 
       expect(fetcher.send(:bilibili_pic, meta.source_url)).to eq("https://i0.hdslb.com/x.jpg")
     end
@@ -106,9 +109,7 @@ RSpec.describe VideoRoom::CoverFetcher do
     end
 
     it "本站上传的视频（file）没有外部封面，返回 nil 而不是报错" do
-      expect(
-        described_class.fetch_for_video!(kind: "file", video_id: "/uploads/x.mp4"),
-      ).to be_nil
+      expect(described_class.fetch_for_video!(kind: "file", video_id: "/uploads/x.mp4")).to be_nil
     end
 
     # 回归：B 站图片 CDN 带 Referer 返回 403，下载这一步必须不带。

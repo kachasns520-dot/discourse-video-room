@@ -23,7 +23,8 @@ module ::VideoRoom
     CANDIDATE = "p, li, div"
 
     # 一段里只剩视频地址：可选的 <br>、空白、以及一个或多个视频地址
-    ADDRESS_ONLY = %r{
+    ADDRESS_ONLY =
+      %r{
       \A
       (?:[\s\u00A0]|<br\s*/?>)*
       (?:
@@ -36,14 +37,16 @@ module ::VideoRoom
     def self.mark!(doc)
       return if doc.nil?
 
-      doc.css(CANDIDATE).each do |node|
-        next if node["class"].to_s.include?("kpv-source-line")
-        next unless bare_video_address?(node)
+      doc
+        .css(CANDIDATE)
+        .each do |node|
+          next if node["class"].to_s.include?("kpv-source-line")
+          next unless bare_video_address?(node)
 
-        classes = node["class"].to_s.split
-        classes << "kpv-source-line"
-        node["class"] = classes.join(" ")
-      end
+          classes = node["class"].to_s.split
+          classes << "kpv-source-line"
+          node["class"] = classes.join(" ")
+        end
     end
 
     def self.bare_video_address?(node)
@@ -53,8 +56,10 @@ module ::VideoRoom
       # 先看链接形态：所有链接都是视频地址、且去掉链接后没有文字
       anchors = node.css("a[href]")
       if anchors.any?
-        return true if anchors.all? { |a| ::VideoRoom::VideoHosts.video_source?(a["href"]) } &&
-                       text_without_media(node).empty?
+        if anchors.all? { |a| ::VideoRoom::VideoHosts.video_source?(a["href"]) } &&
+             text_without_media(node).empty?
+          return true
+        end
       end
 
       # 再看纯文本形态：整段就是一个（或多个）视频地址
@@ -62,9 +67,8 @@ module ::VideoRoom
       return false if text.empty?
 
       # 要求至少有一个地址真的是视频文件，避免把普通网址当视频收掉
-      has_video_url = text.scan(%r{https?://[^\s<>]+}).any? do |url|
-        ::VideoRoom::VideoHosts.video_source?(url)
-      end
+      has_video_url =
+        text.scan(%r{https?://[^\s<>]+}).any? { |url| ::VideoRoom::VideoHosts.video_source?(url) }
       has_video_url && text.match?(ADDRESS_ONLY)
     end
 

@@ -11,26 +11,31 @@ module ::VideoRoom
     UNDO_WINDOW_SECONDS = 300
     # 白色人人可用，其余颜色按群组白名单。
     COLORS = %w[
-      #ffffff #ff5722 #ff9800 #ffeb3b #4caf50
-      #00bcd4 #2196f3 #9c27b0 #e91e63 #f48fb1
+      #ffffff
+      #ff5722
+      #ff9800
+      #ffeb3b
+      #4caf50
+      #00bcd4
+      #2196f3
+      #9c27b0
+      #e91e63
+      #f48fb1
     ].freeze
     FREE_COLOR = "#ffffff"
 
     belongs_to :user
     belongs_to :topic
 
-
-
     scope :alive, -> { where(deleted_at: nil) }
     # 公开读取只看已放行的：命中「需要审核」词的那批还没进审核队列。
     scope :approved, -> { alive.where(pending_review: false) }
-    scope :for_clip, ->(topic_id, video_index) {
-      approved.where(topic_id: topic_id, video_index: video_index).order(:at_ms)
-    }
+    scope :for_clip,
+          ->(topic_id, video_index) do
+            approved.where(topic_id: topic_id, video_index: video_index).order(:at_ms)
+          end
     # 按播放进度分段取：热门视频的后半段不会被截断。
-    scope :for_range, ->(from_ms, to_ms) {
-      where(at_ms: from_ms...to_ms).order(:at_ms, :id)
-    }
+    scope :for_range, ->(from_ms, to_ms) { where(at_ms: from_ms...to_ms).order(:at_ms, :id) }
 
     validates :body, presence: true, length: { maximum: SIZE_LIMIT }
     validates :topic_id, :user_id, numericality: { only_integer: true, greater_than: 0 }
@@ -88,3 +93,34 @@ module ::VideoRoom
     end
   end
 end
+
+# == Schema Information
+#
+# Table name: video_room_danmakus
+#
+#  id                 :bigint           not null, primary key
+#  at_ms              :integer          default(0), not null
+#  body               :string(200)      not null
+#  color              :string(7)        default("#ffffff"), not null
+#  deleted_at         :datetime
+#  pending_review     :boolean          default(FALSE), not null
+#  source_fingerprint :string
+#  source_kind        :string
+#  source_page        :integer
+#  source_uid         :string
+#  source_user_hash   :string
+#  style              :integer          default(0), not null
+#  video_index        :integer          default(0), not null
+#  created_at         :datetime         not null
+#  updated_at         :datetime         not null
+#  source_video_id    :string
+#  topic_id           :integer          not null
+#  user_id            :integer          not null
+#
+# Indexes
+#
+#  idx_video_room_danmaku_lookup         (topic_id,video_index,at_ms)
+#  idx_video_room_danmaku_pending        (topic_id,video_index,pending_review)
+#  idx_vr_danmaku_source_uid             (topic_id,source_video_id,source_uid) UNIQUE WHERE (source_uid IS NOT NULL)
+#  index_video_room_danmakus_on_user_id  (user_id)
+#

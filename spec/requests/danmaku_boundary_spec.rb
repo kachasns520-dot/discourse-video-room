@@ -139,8 +139,7 @@ RSpec.describe VideoRoom::DanmakuController do
       other = Fabricate(:user)
       sign_in(other)
 
-      post "/video-room/danmaku/#{topic.id}/0/#{row.id}/flag.json",
-           params: { reason: "spam" }
+      post "/video-room/danmaku/#{topic.id}/0/#{row.id}/flag.json", params: { reason: "spam" }
 
       expect(response.status).to eq(200)
       reviewable = ReviewableVideoRoomDanmaku.last

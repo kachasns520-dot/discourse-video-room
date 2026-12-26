@@ -41,7 +41,12 @@ module ::VideoRoom
 
       if result.nil?
         # 首楼里没有能认出来的视频：清掉封面与来源，但保留时长（历史值可能仍有效）
-        meta.assign_attributes(cover_url: nil, source_kind: nil, source_url: nil, parsed_at: Time.zone.now)
+        meta.assign_attributes(
+          cover_url: nil,
+          source_kind: nil,
+          source_url: nil,
+          parsed_at: Time.zone.now,
+        )
       else
         meta.assign_attributes(
           cover_url: result.cover_url,
@@ -62,7 +67,9 @@ module ::VideoRoom
 
       meta
     rescue StandardError => e
-      Rails.logger.warn("[video-room] topic meta parse failed for topic #{topic&.id}: #{e.class}: #{e.message}")
+      Rails.logger.warn(
+        "[video-room] topic meta parse failed for topic #{topic&.id}: #{e.class}: #{e.message}",
+      )
       nil
     end
 
@@ -87,12 +94,9 @@ module ::VideoRoom
         src = node["data-video-src"].to_s
         return nil if src.blank?
         thumbnail = node["data-video-thumbnail"].presence
-        thumbnail = nil unless thumbnail.nil? || ::VideoRoom::VideoHosts.allowed_cover_url?(thumbnail)
-        return Result.new(
-          kind: "file",
-          cover_url: thumbnail,
-          source_url: src,
-        )
+        thumbnail = nil unless thumbnail.nil? ||
+          ::VideoRoom::VideoHosts.allowed_cover_url?(thumbnail)
+        return Result.new(kind: "file", cover_url: thumbnail, source_url: src)
       end
 
       # 正文里手写 <video><source src>：地址在子节点
@@ -129,20 +133,31 @@ module ::VideoRoom
     #      BV 号在 src 的查询参数里，不在 href 里
     #   2. onebox 失败/纯链接：<a href="https://www.bilibili.com/video/BVxxx">
     def parse_bilibili(doc)
-      doc.css("iframe[src], a[href]").each do |node|
-        url = (node["src"] || node["href"]).to_s
-        next unless url.match?(/bilibili\.com|b23\.tv/)
+      doc
+        .css("iframe[src], a[href]")
+        .each do |node|
+          url = (node["src"] || node["href"]).to_s
+          next unless url.match?(/bilibili\.com|b23\.tv/)
 
-        bv = url[BILIBILI_BV, 1]
-        av = url[BILIBILI_AV, 1]
-        next if bv.nil? && av.nil?
+          bv = url[BILIBILI_BV, 1]
+          av = url[BILIBILI_AV, 1]
+          next if bv.nil? && av.nil?
 
-        return Result.new(
-          kind: "bilibili",
-          cover_url: nil,
-          source_url: bv ? "https://www.bilibili.com/video/#{bv}" : "https://www.bilibili.com/video/av#{av}",
-        )
-      end
+          return(
+            Result.new(
+              kind: "bilibili",
+              cover_url: nil,
+              source_url:
+                (
+                  if bv
+                    "https://www.bilibili.com/video/#{bv}"
+                  else
+                    "https://www.bilibili.com/video/av#{av}"
+                  end
+                ),
+            )
+          )
+        end
       nil
     end
   end

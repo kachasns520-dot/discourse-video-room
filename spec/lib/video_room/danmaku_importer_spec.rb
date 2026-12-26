@@ -18,8 +18,26 @@ RSpec.describe VideoRoom::DanmakuImporter do
   end
 
   it "does not duplicate the same dmid on a second import" do
-    first = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "100"))
-    second = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "100"))
+    first =
+      described_class.call(
+        topic:,
+        video_index: 0,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        offset_ms: 0,
+        user:,
+        data: data_for(dmid: "100"),
+      )
+    second =
+      described_class.call(
+        topic:,
+        video_index: 0,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        offset_ms: 0,
+        user:,
+        data: data_for(dmid: "100"),
+      )
 
     expect(first.inserted).to eq(1)
     expect(second.inserted).to eq(0)
@@ -27,12 +45,28 @@ RSpec.describe VideoRoom::DanmakuImporter do
   end
 
   it "adopts a legacy row instead of creating a duplicate" do
-    legacy = VideoRoom::Danmaku.create!(
-      topic_id: topic.id, video_index: 0, user_id: user.id, body: "hello", at_ms: 1000,
-      style: 0, color: "#ffffff", source_uid: "legacy:old"
-    )
+    legacy =
+      VideoRoom::Danmaku.create!(
+        topic_id: topic.id,
+        video_index: 0,
+        user_id: user.id,
+        body: "hello",
+        at_ms: 1000,
+        style: 0,
+        color: "#ffffff",
+        source_uid: "legacy:old",
+      )
 
-    result = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "200"))
+    result =
+      described_class.call(
+        topic:,
+        video_index: 0,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        offset_ms: 0,
+        user:,
+        data: data_for(dmid: "200"),
+      )
 
     expect(result.inserted).to eq(0)
     expect(VideoRoom::Danmaku.where(topic_id: topic.id).count).to eq(1)
@@ -40,8 +74,24 @@ RSpec.describe VideoRoom::DanmakuImporter do
   end
 
   it "keeps rows from different Bilibili sources separate on the same target" do
-    described_class.call(topic:, video_index: 0, bvid: "BV1aUsH6jEAV", page: 1, offset_ms: 0, user:, data: data_for(dmid: "same"))
-    described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "same"))
+    described_class.call(
+      topic:,
+      video_index: 0,
+      bvid: "BV1aUsH6jEAV",
+      page: 1,
+      offset_ms: 0,
+      user:,
+      data: data_for(dmid: "same"),
+    )
+    described_class.call(
+      topic:,
+      video_index: 0,
+      bvid: "BV1xx411c7mD",
+      page: 1,
+      offset_ms: 0,
+      user:,
+      data: data_for(dmid: "same"),
+    )
 
     rows = VideoRoom::Danmaku.where(topic_id: topic.id, video_index: 0).order(:id)
     expect(rows.count).to eq(2)
@@ -49,11 +99,28 @@ RSpec.describe VideoRoom::DanmakuImporter do
   end
 
   it "refreshes the body on re-import but keeps created_at and user_id" do
-    described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "300"))
+    described_class.call(
+      topic:,
+      video_index: 0,
+      bvid: "BV1xx411c7mD",
+      page: 1,
+      offset_ms: 0,
+      user:,
+      data: data_for(dmid: "300"),
+    )
     row = VideoRoom::Danmaku.find_by!(source_uid: "bilibili:300")
     row.update_columns(created_at: 3.days.ago, user_id: user.id + 1000, body: "old")
 
-    result = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data: data_for(dmid: "300", body: "new body"))
+    result =
+      described_class.call(
+        topic:,
+        video_index: 0,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        offset_ms: 0,
+        user:,
+        data: data_for(dmid: "300", body: "new body"),
+      )
 
     expect(result.inserted).to eq(0)
     expect(row.reload.body).to eq("new body")
@@ -73,7 +140,16 @@ RSpec.describe VideoRoom::DanmakuImporter do
       duration: 60,
     }
 
-    result = described_class.call(topic:, video_index: 0, bvid: "BV1xx411c7mD", page: 1, offset_ms: 0, user:, data:)
+    result =
+      described_class.call(
+        topic:,
+        video_index: 0,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        offset_ms: 0,
+        user:,
+        data:,
+      )
 
     expect(result.inserted).to eq(1)
     expect(result.fetched).to eq(2)

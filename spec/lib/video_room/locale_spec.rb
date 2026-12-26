@@ -45,7 +45,10 @@ RSpec.describe VideoRoom::Engine do
   end
 
   it "has a client.en entry for every video_room.* key referenced from plugin JS" do
-    en = flatten_keys(load_locale("client.en.yml")["en"]["js"]).map { |key| key.delete_prefix("video_room.") }
+    en =
+      flatten_keys(load_locale("client.en.yml")["en"]["js"]).map do |key|
+        key.delete_prefix("video_room.")
+      end
     referenced =
       Dir
         .glob(plugin_root.join("assets/javascripts/**/*.{js,gjs}"))
@@ -53,7 +56,8 @@ RSpec.describe VideoRoom::Engine do
         .map { |key| key.delete_prefix("video_room.") }
         .uniq
 
-    missing = referenced.reject { |key| en.any? { |entry| entry == key || entry.start_with?("#{key}.") } }
+    missing =
+      referenced.reject { |key| en.any? { |entry| entry == key || entry.start_with?("#{key}.") } }
     expect(missing).to be_empty
   end
 end

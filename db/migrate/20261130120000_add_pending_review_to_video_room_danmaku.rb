@@ -7,7 +7,8 @@ class AddPendingReviewToVideoRoomDanmaku < ActiveRecord::Migration[8.0]
       add_column :video_room_danmakus, :pending_review, :boolean, null: false, default: false
     end
     unless index_exists?(:video_room_danmakus, name: "idx_video_room_danmaku_pending")
-      add_index :video_room_danmakus, %i[topic_id video_index pending_review],
+      add_index :video_room_danmakus,
+                %i[topic_id video_index pending_review],
                 name: "idx_video_room_danmaku_pending"
     end
   end

@@ -19,7 +19,12 @@ RSpec.describe "VideoRoom 弹幕审核队列" do
   def submit(body)
     sign_in(user)
     post "/video-room/danmaku/#{topic.id}/0.json",
-         params: { body: body, at_ms: 0, style: "scroll", color: "#ffffff" }
+         params: {
+           body: body,
+           at_ms: 0,
+           style: "scroll",
+           color: "#ffffff",
+         }
   end
 
   def published_ids
@@ -28,10 +33,14 @@ RSpec.describe "VideoRoom 弹幕审核队列" do
   end
 
   describe "命中需要审核的词" do
-    before { Fabricate(:watched_word, word: "reviewme", action: WatchedWord.actions[:require_approval]) }
+    before do
+      Fabricate(:watched_word, word: "reviewme", action: WatchedWord.actions[:require_approval])
+    end
 
     it "进官方审核队列，且不进公开列表" do
-      expect { submit("please reviewme") }.to change { ReviewableVideoRoomDanmaku.pending.count }.by(1)
+      expect { submit("please reviewme") }.to change {
+        ReviewableVideoRoomDanmaku.pending.count
+      }.by(1)
 
       danmaku = VideoRoom::Danmaku.last
       expect(danmaku.pending_review).to eq(true)
@@ -69,7 +78,12 @@ RSpec.describe "VideoRoom 弹幕审核队列" do
     it "举报进审核队列，同意后弹幕被软删" do
       sign_in(user)
       post "/video-room/danmaku/#{topic.id}/0.json",
-           params: { body: "normal one", at_ms: 0, style: "scroll", color: "#ffffff" }
+           params: {
+             body: "normal one",
+             at_ms: 0,
+             style: "scroll",
+             color: "#ffffff",
+           }
       danmaku = VideoRoom::Danmaku.last
 
       # 举报和发必须是两个人，否则会被「不能举报自己」挡下

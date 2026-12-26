@@ -14,7 +14,12 @@ RSpec.describe "VideoRoom Bilibili danmaku import" do
 
   it "enqueues an administrator import and exposes a status token" do
     post "/video-room/danmaku_import/#{topic.id}.json",
-         params: { bv: "BV1xx411c7mD", video_index: 0, page: 1, offset_ms: 0 }
+         params: {
+           bv: "BV1xx411c7mD",
+           video_index: 0,
+           page: 1,
+           offset_ms: 0,
+         }
 
     expect(response.status).to eq(202)
     token = response.parsed_body["token"]
@@ -27,7 +32,11 @@ RSpec.describe "VideoRoom Bilibili danmaku import" do
 
   it "rejects page zero and invalid episode indexes" do
     post "/video-room/danmaku_import/#{topic.id}.json",
-         params: { bv: "BV1xx411c7mD", video_index: 0, page: 0 }
+         params: {
+           bv: "BV1xx411c7mD",
+           video_index: 0,
+           page: 0,
+         }
 
     expect(response.status).to eq(422)
   end

@@ -15,10 +15,7 @@ namespace :video_room do
     [
       SiteSetting.video_room_category.to_s,
       SiteSetting.video_room_danmaku_categories.to_s,
-    ]
-      .flat_map { |value| value.to_s.split("|") }
-      .reject(&:blank?)
-      .map(&:to_i)
+    ].flat_map { |value| value.to_s.split("|") }.reject(&:blank?).map(&:to_i)
   end
 
   desc "重解析视频分类里每一帖的分集标题与封面"
@@ -58,19 +55,21 @@ namespace :video_room do
   desc "抓回还缺的 B 站封面（每次最多 80 条）"
   task fetch_covers: :environment do
     root = Rails.public_path.to_s
-    present = ->(url) {
+    present = ->(url) do
       next false if url.blank?
       next true if url.start_with?("http")
       File.exist?(File.join(root, url))
-    }
+    end
 
     # 「地址在、文件没了」也算缺：没人引用的上传会被清理任务删掉，
     # 只剩一条指向空文件的地址。只查 cover_url 为空的话这批永远补不回来。
     missing = []
-    VideoRoom::Episode.where(kind: VideoRoom::Episode::COVER_KINDS).find_each do |episode|
-      missing << episode unless present.call(episode.cover_url)
-      break if missing.size >= 80
-    end
+    VideoRoom::Episode
+      .where(kind: VideoRoom::Episode::COVER_KINDS)
+      .find_each do |episode|
+        missing << episode unless present.call(episode.cover_url)
+        break if missing.size >= 80
+      end
     puts "缺封面 #{missing.size} 条"
 
     got = 0
@@ -78,11 +77,12 @@ namespace :video_room do
       episode.update_columns(cover_url: nil) unless present.call(episode.cover_url)
 
       post = ::Post.find_by(topic_id: episode.topic_id, post_number: 1)
-      cover = VideoRoom::CoverFetcher.fetch_for_video!(
-        kind: episode.kind,
-        video_id: episode.video_id,
-        post: post,
-      )
+      cover =
+        VideoRoom::CoverFetcher.fetch_for_video!(
+          kind: episode.kind,
+          video_id: episode.video_id,
+          post: post,
+        )
       next if cover.blank?
 
       VideoRoom::EpisodeSync.apply_cover!(
@@ -100,11 +100,12 @@ namespace :video_room do
     VideoRoom::TopicMeta.find_each do |meta|
       next if present.call(meta.cover_url)
 
-      first = VideoRoom::Episode
-        .where(topic_id: meta.topic_id)
-        .where.not(cover_url: [nil, ""])
-        .to_a
-        .find { |episode| present.call(episode.cover_url) }
+      first =
+        VideoRoom::Episode
+          .where(topic_id: meta.topic_id)
+          .where.not(cover_url: [nil, ""])
+          .to_a
+          .find { |episode| present.call(episode.cover_url) }
 
       if first
         meta.update_columns(cover_url: first.cover_url)
@@ -115,7 +116,11 @@ namespace :video_room do
     end
     puts "修好帖子封面 #{fixed} 张"
 
-    left = VideoRoom::Episode.where(kind: VideoRoom::Episode::COVER_KINDS).to_a.count { |ep| !present.call(ep.cover_url) }
+    left =
+      VideoRoom::Episode
+        .where(kind: VideoRoom::Episode::COVER_KINDS)
+        .to_a
+        .count { |ep| !present.call(ep.cover_url) }
     puts "仍缺 #{left} 条"
   end
 end

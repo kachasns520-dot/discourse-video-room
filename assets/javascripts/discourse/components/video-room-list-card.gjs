@@ -1,5 +1,4 @@
 import Component from "@glimmer/component";
-import { on } from "@ember/modifier";
 import { trustHTML } from "@ember/template";
 import DUserLink from "discourse/ui-kit/d-user-link";
 import dAvatar, { classesForUser } from "discourse/ui-kit/helpers/d-avatar";

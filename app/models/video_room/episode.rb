@@ -65,8 +65,7 @@ module ::VideoRoom
     # 表是烘焙时写的缓存。老帖子从没重烘焙过就是空的，这时按需补一次：
     # 否则接口永远返回 []，前端只能自己再从正文解析一遍（标题与封面就丢了）。
     def self.payloads_for(topic_or_id)
-      topic =
-        topic_or_id.is_a?(::Topic) ? topic_or_id : ::Topic.find_by(id: topic_or_id)
+      topic = topic_or_id.is_a?(::Topic) ? topic_or_id : ::Topic.find_by(id: topic_or_id)
       return [] if topic.nil?
 
       rows = where(topic_id: topic.id).order(:position).to_a
@@ -78,3 +77,22 @@ module ::VideoRoom
     end
   end
 end
+# == Schema Information
+#
+# Table name: video_room_episodes
+#
+#  id          :bigint           not null, primary key
+#  cover_url   :string
+#  duration_ms :bigint
+#  kind        :string           not null
+#  position    :integer          not null
+#  title       :string
+#  created_at  :datetime         not null
+#  updated_at  :datetime         not null
+#  topic_id    :integer          not null
+#  video_id    :string
+#
+# Indexes
+#
+#  index_video_room_episodes_on_topic_id_and_position  (topic_id,position) UNIQUE
+#

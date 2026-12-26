@@ -16,7 +16,8 @@ module ::Jobs
       video_index = args["video_index"].to_i
       page = args["page"].to_i
       bvid = args["bvid"].to_s.strip
-      unless bvid.match?(/\ABV[0-9A-Za-z]{9,11}\z/) && page >= 1 && ::VideoRoom::VideoBounds.valid_index?(topic, video_index)
+      unless bvid.match?(/\ABV[0-9A-Za-z]{9,11}\z/) && page >= 1 &&
+               ::VideoRoom::VideoBounds.valid_index?(topic, video_index)
         status.failed(token, "invalid_params")
         return
       end
@@ -28,10 +29,25 @@ module ::Jobs
           return
         end
       status.running(token, imported: 0)
-      import = ::VideoRoom::DanmakuImporter.call(topic:, video_index:, bvid:, page:, offset_ms: args["offset_ms"].to_i, user:, data: result)
-      status.done(token, imported: import.inserted, skipped: [import.fetched - import.inserted, 0].max,
-                  total: ::VideoRoom::Danmaku.where(topic_id: topic.id, video_index:).count,
-                  cid: import.cid, part: import.part, duration: import.duration)
+      import =
+        ::VideoRoom::DanmakuImporter.call(
+          topic:,
+          video_index:,
+          bvid:,
+          page:,
+          offset_ms: args["offset_ms"].to_i,
+          user:,
+          data: result,
+        )
+      status.done(
+        token,
+        imported: import.inserted,
+        skipped: [import.fetched - import.inserted, 0].max,
+        total: ::VideoRoom::Danmaku.where(topic_id: topic.id, video_index:).count,
+        cid: import.cid,
+        part: import.part,
+        duration: import.duration,
+      )
     rescue StandardError => e
       Rails.logger.warn("[video-room] danmaku import failed: #{e.class}: #{e.message}")
       status.failed(token, "failed")

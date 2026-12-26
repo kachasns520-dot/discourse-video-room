@@ -72,12 +72,15 @@ RSpec.describe Jobs::VideoRoomSyncDanmaku do
     described_class.new.execute("subscription_id" => subscription.id)
 
     expect(VideoRoom::Danmaku.where(topic_id: topic.id).count).to eq(1)
-    expect(VideoRoom::DanmakuSyncRun.where(subscription_id: subscription.id, status: "done").count).to eq(2)
+    expect(
+      VideoRoom::DanmakuSyncRun.where(subscription_id: subscription.id, status: "done").count,
+    ).to eq(2)
   end
 
   it "disables the subscription on a 404" do
-    allow(VideoRoom::BilibiliDanmaku).to receive(:fetch)
-      .and_raise(VideoRoom::BilibiliDanmaku::FetchError.new("404", http_status: 404))
+    allow(VideoRoom::BilibiliDanmaku).to receive(:fetch).and_raise(
+      VideoRoom::BilibiliDanmaku::FetchError.new("404", http_status: 404),
+    )
 
     described_class.new.execute("subscription_id" => subscription.id)
 

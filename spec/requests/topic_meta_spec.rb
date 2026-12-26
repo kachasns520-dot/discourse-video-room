@@ -23,10 +23,7 @@ RSpec.describe VideoRoom::TopicMetaController do
       private_category = Fabricate(:private_category, group: Fabricate(:group))
       private_topic = Fabricate(:topic, category: private_category)
 
-      post "/video-room/topic/#{private_topic.id}/duration.json",
-           params: {
-             duration_seconds: 331,
-           }
+      post "/video-room/topic/#{private_topic.id}/duration.json", params: { duration_seconds: 331 }
 
       expect(response.status).to eq(404)
     end

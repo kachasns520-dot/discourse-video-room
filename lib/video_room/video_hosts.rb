@@ -2,7 +2,6 @@
 
 module ::VideoRoom
   module VideoHosts
-
     # 这一行是不是「一条视频地址」：正文里识别视频和隐藏纯地址行共用这一份判定，
     # 避免两边各写一套扩展名清单。
     MEDIA_FILE = /\.(mp4|webm|m4v|mov|ogv|m3u8)\z/i
@@ -60,9 +59,7 @@ module ::VideoRoom
       end
 
       uri = URI.parse(text)
-      if uri.scheme.nil?
-        return text.start_with?("/") && uri.host.nil?
-      end
+      return text.start_with?("/") && uri.host.nil? if uri.scheme.nil?
 
       return false if %w[http https].exclude?(uri.scheme)
       return false if uri.userinfo.present? || uri.host.blank?

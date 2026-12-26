@@ -1,8 +1,6 @@
 /* eslint-disable ember/template-no-invalid-interactive -- 点击关闭遮罩：它是整块画面的命中区，不是按钮；role=button 会让读屏把面板外的整片区域读成按钮，比禁用本条规则更糟。*/
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
-import { fn } from "@ember/helper";
-import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import { trustHTML } from "@ember/template";

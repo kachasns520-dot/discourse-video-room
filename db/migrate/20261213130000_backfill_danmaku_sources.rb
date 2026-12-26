@@ -2,7 +2,10 @@
 
 class BackfillDanmakuSources < ActiveRecord::Migration[8.0]
   def up
-    return unless table_exists?(:video_room_episodes) && column_exists?(:video_room_danmakus, :source_video_id)
+    unless table_exists?(:video_room_episodes) &&
+             column_exists?(:video_room_danmakus, :source_video_id)
+      return
+    end
 
     execute <<~SQL
       UPDATE video_room_danmakus d

@@ -24,7 +24,7 @@ RSpec.describe VideoRoom::EpisodeSync do
 
     rows = VideoRoom::Episode.where(topic_id: topic.id).order(:position)
     expect(rows.map(&:video_id)).to eq(
-      ["/uploads/a.mp4", "https://media.example.com/b.mp4", "/uploads/d.mp4"],
+      %w[/uploads/a.mp4 https://media.example.com/b.mp4 /uploads/d.mp4],
     )
     expect(rows.last.cover_url).to be_nil
   end
@@ -39,7 +39,10 @@ RSpec.describe VideoRoom::EpisodeSync do
   end
 
   it "keeps a same-site poster for a file episode" do
-    described_class.sync!(topic, '<video poster="/uploads/p.jpg"><source src="/uploads/a.mp4"></video>')
+    described_class.sync!(
+      topic,
+      '<video poster="/uploads/p.jpg"><source src="/uploads/a.mp4"></video>',
+    )
 
     expect(VideoRoom::Episode.find_by(topic_id: topic.id).cover_url).to eq("/uploads/p.jpg")
   end

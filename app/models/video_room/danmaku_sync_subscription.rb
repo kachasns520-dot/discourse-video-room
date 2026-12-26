@@ -20,7 +20,10 @@ module ::VideoRoom
     validates :offset_ms, numericality: { only_integer: true }
 
     scope :enabled, -> { where(enabled: true) }
-    scope :due, ->(now = Time.zone.now) { enabled.where("next_sync_at IS NULL OR next_sync_at <= ?", now) }
+    scope :due,
+          ->(now = Time.zone.now) do
+            enabled.where("next_sync_at IS NULL OR next_sync_at <= ?", now)
+          end
 
     # 目标集可以来自任何平台；订阅只记录弹幕源。重烘焙后只要目标集还在，
     # 就不因为 URL、平台或封面变化停用。只有整集被删掉才解绑。
@@ -61,10 +64,12 @@ module ::VideoRoom
     end
 
     def self.reconcile_all!
-      distinct.pluck(:topic_id).each do |topic_id|
-        topic = ::Topic.find_by(id: topic_id)
-        reconcile_topic!(topic) if topic
-      end
+      distinct
+        .pluck(:topic_id)
+        .each do |topic_id|
+          topic = ::Topic.find_by(id: topic_id)
+          reconcile_topic!(topic) if topic
+        end
     end
 
     # 前端读弹幕时按当前订阅的 B 站来源过滤，而不是按目标视频的 video_id 过滤。
@@ -118,3 +123,36 @@ module ::VideoRoom
     end
   end
 end
+
+# == Schema Information
+#
+# Table name: video_room_danmaku_sync_subscriptions
+#
+#  id                     :bigint           not null, primary key
+#  bvid                   :string           not null
+#  consecutive_empty_runs :integer          default(0), not null
+#  disabled_reason        :string
+#  enabled                :boolean          default(FALSE), not null
+#  error_count            :integer          default(0), not null
+#  last_attempt_at        :datetime
+#  last_error             :string
+#  last_http_status       :integer
+#  last_new_count         :integer          default(0), not null
+#  last_synced_at         :datetime
+#  lock_version           :integer          default(0), not null
+#  next_sync_at           :datetime
+#  offset_ms              :integer          default(0), not null
+#  page                   :integer          default(1), not null
+#  video_index            :integer          default(0), not null
+#  created_at             :datetime         not null
+#  updated_at             :datetime         not null
+#  created_by_id          :integer
+#  episode_id             :bigint
+#  topic_id               :integer          not null
+#
+# Indexes
+#
+#  idx_vr_danmaku_sync_due       (enabled,next_sync_at)
+#  idx_vr_danmaku_sync_identity  (topic_id,bvid,page) UNIQUE
+#  idx_vr_danmaku_sync_target    (topic_id,video_index) UNIQUE
+#

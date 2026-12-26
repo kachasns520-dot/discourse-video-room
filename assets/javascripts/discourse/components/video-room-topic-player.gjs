@@ -1,8 +1,7 @@
 /* eslint-disable ember/template-no-invalid-interactive -- 整屏手势 / 点击关闭遮罩：这些元素不是按钮，role=button 会让读屏把整块画面读成按钮，比禁用本条规则更糟。*/
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
-import { concat, fn } from "@ember/helper";
-import { on } from "@ember/modifier";
+import { concat } from "@ember/helper";
 import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import willDestroy from "@ember/render-modifiers/modifiers/will-destroy";

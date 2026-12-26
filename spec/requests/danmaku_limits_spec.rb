@@ -91,17 +91,17 @@ RSpec.describe "VideoRoom 输入边界与清理" do
 
     def create_dm(**attrs)
       post "/video-room/danmaku/#{topic.id}/0.json",
+           params: { body: "hi", at_ms: 0, style: "scroll", color: "#ffffff" }.merge(attrs)
+    end
+
+    it "不存在的集数返回 422 而不是写入孤儿行" do
+      post "/video-room/danmaku/#{topic.id}/999999.json",
            params: {
              body: "hi",
              at_ms: 0,
              style: "scroll",
              color: "#ffffff",
-           }.merge(attrs)
-    end
-
-    it "不存在的集数返回 422 而不是写入孤儿行" do
-      post "/video-room/danmaku/#{topic.id}/999999.json",
-           params: { body: "hi", at_ms: 0, style: "scroll", color: "#ffffff" }
+           }
 
       expect(response.status).to eq(422)
       expect(VideoRoom::Danmaku.where(topic_id: topic.id).count).to eq(0)

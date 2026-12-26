@@ -44,7 +44,7 @@ RSpec.describe VideoRoom::BilibiliDanmaku do
 
     it "decodes segmented protobuf danmaku with dmid and timing" do
       elem = [
-        number_field(1, 123456),
+        number_field(1, 123_456),
         number_field(2, 1500),
         number_field(3, 5),
         number_field(5, 0xFFFFFF),

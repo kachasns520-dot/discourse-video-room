@@ -23,9 +23,16 @@ class AddDanmakuSync < ActiveRecord::Migration[8.0]
         t.integer :lock_version, null: false, default: 0
         t.timestamps
       end
-      add_index :video_room_danmaku_sync_subscriptions, %i[topic_id bvid page], unique: true, name: "idx_vr_danmaku_sync_identity"
-      add_index :video_room_danmaku_sync_subscriptions, %i[enabled next_sync_at], name: "idx_vr_danmaku_sync_due"
-      add_index :video_room_danmaku_sync_subscriptions, %i[topic_id video_index], name: "idx_vr_danmaku_sync_position"
+      add_index :video_room_danmaku_sync_subscriptions,
+                %i[topic_id bvid page],
+                unique: true,
+                name: "idx_vr_danmaku_sync_identity"
+      add_index :video_room_danmaku_sync_subscriptions,
+                %i[enabled next_sync_at],
+                name: "idx_vr_danmaku_sync_due"
+      add_index :video_room_danmaku_sync_subscriptions,
+                %i[topic_id video_index],
+                name: "idx_vr_danmaku_sync_position"
     end
 
     unless table_exists?(:video_room_danmaku_sync_runs)
@@ -42,15 +49,29 @@ class AddDanmakuSync < ActiveRecord::Migration[8.0]
         t.datetime :finished_at
         t.timestamps
       end
-      add_index :video_room_danmaku_sync_runs, %i[subscription_id created_at], name: "idx_vr_danmaku_sync_runs_subscription"
+      add_index :video_room_danmaku_sync_runs,
+                %i[subscription_id created_at],
+                name: "idx_vr_danmaku_sync_runs_subscription"
     end
 
-    add_column :video_room_danmakus, :source_kind, :string unless column_exists?(:video_room_danmakus, :source_kind)
-    add_column :video_room_danmakus, :source_video_id, :string unless column_exists?(:video_room_danmakus, :source_video_id)
-    add_column :video_room_danmakus, :source_page, :integer unless column_exists?(:video_room_danmakus, :source_page)
-    add_column :video_room_danmakus, :source_uid, :string unless column_exists?(:video_room_danmakus, :source_uid)
-    add_column :video_room_danmakus, :source_user_hash, :string unless column_exists?(:video_room_danmakus, :source_user_hash)
-    add_column :video_room_danmakus, :source_fingerprint, :string unless column_exists?(:video_room_danmakus, :source_fingerprint)
+    unless column_exists?(:video_room_danmakus, :source_kind)
+      add_column :video_room_danmakus, :source_kind, :string
+    end
+    unless column_exists?(:video_room_danmakus, :source_video_id)
+      add_column :video_room_danmakus, :source_video_id, :string
+    end
+    unless column_exists?(:video_room_danmakus, :source_page)
+      add_column :video_room_danmakus, :source_page, :integer
+    end
+    unless column_exists?(:video_room_danmakus, :source_uid)
+      add_column :video_room_danmakus, :source_uid, :string
+    end
+    unless column_exists?(:video_room_danmakus, :source_user_hash)
+      add_column :video_room_danmakus, :source_user_hash, :string
+    end
+    unless column_exists?(:video_room_danmakus, :source_fingerprint)
+      add_column :video_room_danmakus, :source_fingerprint, :string
+    end
 
     execute <<~SQL
       DELETE FROM video_room_danmakus a
@@ -69,17 +90,31 @@ class AddDanmakuSync < ActiveRecord::Migration[8.0]
     SQL
 
     unless index_exists?(:video_room_danmakus, name: "idx_vr_danmaku_source_uid")
-      add_index :video_room_danmakus, %i[topic_id source_video_id source_uid],
-                unique: true, where: "source_uid IS NOT NULL", name: "idx_vr_danmaku_source_uid"
+      add_index :video_room_danmakus,
+                %i[topic_id source_video_id source_uid],
+                unique: true,
+                where: "source_uid IS NOT NULL",
+                name: "idx_vr_danmaku_source_uid"
     end
   end
 
   def down
-    remove_index :video_room_danmakus, name: "idx_vr_danmaku_source_uid" if index_exists?(:video_room_danmakus, name: "idx_vr_danmaku_source_uid")
-    %i[source_fingerprint source_user_hash source_uid source_page source_video_id source_kind].each do |column|
+    if index_exists?(:video_room_danmakus, name: "idx_vr_danmaku_source_uid")
+      remove_index :video_room_danmakus, name: "idx_vr_danmaku_source_uid"
+    end
+    %i[
+      source_fingerprint
+      source_user_hash
+      source_uid
+      source_page
+      source_video_id
+      source_kind
+    ].each do |column|
       remove_column :video_room_danmakus, column if column_exists?(:video_room_danmakus, column)
     end
     drop_table :video_room_danmaku_sync_runs if table_exists?(:video_room_danmaku_sync_runs)
-    drop_table :video_room_danmaku_sync_subscriptions if table_exists?(:video_room_danmaku_sync_subscriptions)
+    if table_exists?(:video_room_danmaku_sync_subscriptions)
+      drop_table :video_room_danmaku_sync_subscriptions
+    end
   end
 end

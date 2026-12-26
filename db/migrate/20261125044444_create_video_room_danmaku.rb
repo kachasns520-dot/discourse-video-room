@@ -20,7 +20,8 @@ class CreateVideoRoomDanmaku < ActiveRecord::Migration[8.0]
     end
 
     unless index_exists?(:video_room_danmakus, name: "idx_video_room_danmaku_lookup")
-      add_index :video_room_danmakus, %i[topic_id video_index at_ms],
+      add_index :video_room_danmakus,
+                %i[topic_id video_index at_ms],
                 name: "idx_video_room_danmaku_lookup"
     end
     add_index :video_room_danmakus, :user_id unless index_exists?(:video_room_danmakus, :user_id)

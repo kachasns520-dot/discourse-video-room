@@ -1,5 +1,4 @@
 import { concat } from "@ember/helper";
-import { on } from "@ember/modifier";
 import dAvatar from "discourse/ui-kit/helpers/d-avatar";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";

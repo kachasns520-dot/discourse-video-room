@@ -40,7 +40,12 @@ module ::VideoRoom
       json = JSON.parse(body)
       return [] if json["code"].to_i != 0
       Array(json["data"]).map do |row|
-        { cid: row["cid"], page: row["page"].to_i, part: row["part"].to_s, duration: row["duration"].to_i }
+        {
+          cid: row["cid"],
+          page: row["page"].to_i,
+          part: row["part"].to_s,
+          duration: row["duration"].to_i,
+        }
       end
     rescue JSON::ParserError
       []
@@ -83,13 +88,15 @@ module ::VideoRoom
 
     def self.merge_entries(*groups)
       seen = {}
-      groups.flatten.each_with_object([]) do |entry, rows|
-        key = entry[:dmid].presence || "#{entry[:at_ms]}:#{entry[:body]}"
-        next if seen[key]
+      groups
+        .flatten
+        .each_with_object([]) do |entry, rows|
+          key = entry[:dmid].presence || "#{entry[:at_ms]}:#{entry[:body]}"
+          next if seen[key]
 
-        seen[key] = true
-        rows << entry
-      end
+          seen[key] = true
+          rows << entry
+        end
     end
 
     # DmSegMobileReply { repeated DanmakuElem elems = 1; }
@@ -164,7 +171,7 @@ module ::VideoRoom
 
         index += 1
         value |= (byte & 0x7F) << shift
-        return [value, index] if (byte & 0x80).zero?
+        return value, index if (byte & 0x80).zero?
 
         shift += 7
       end
@@ -172,32 +179,37 @@ module ::VideoRoom
 
     def self.parse(xml)
       return [] if xml.blank?
-      doc = Nokogiri::XML(xml)
+      doc = Nokogiri.XML(xml)
       rows = []
-      doc.css("d").each do |node|
-        parts = node["p"].to_s.split(",")
-        next if parts.size < 8
-        body = node.text.to_s.strip
-        next if body.empty?
-        rows << {
-          at_ms: (parts[0].to_f * 1000).round,
-          style: style_for(parts[1].to_i),
-          color: color_for(parts[3].to_i),
-          ctime: parts[4].to_i,
-          user_hash: parts[6].to_s,
-          dmid: parts[7].to_s,
-          body: body[0, 200],
-        }
-        break if rows.size >= MAX_ENTRIES
-      end
+      doc
+        .css("d")
+        .each do |node|
+          parts = node["p"].to_s.split(",")
+          next if parts.size < 8
+          body = node.text.to_s.strip
+          next if body.empty?
+          rows << {
+            at_ms: (parts[0].to_f * 1000).round,
+            style: style_for(parts[1].to_i),
+            color: color_for(parts[3].to_i),
+            ctime: parts[4].to_i,
+            user_hash: parts[6].to_s,
+            dmid: parts[7].to_s,
+            body: body[0, 200],
+          }
+          break if rows.size >= MAX_ENTRIES
+        end
       rows
     end
 
     def self.style_for(mode)
       case mode
-      when 4 then STYLE_BOTTOM
-      when 5 then STYLE_TOP
-      else STYLE_SCROLL
+      when 4
+        STYLE_BOTTOM
+      when 5
+        STYLE_TOP
+      else
+        STYLE_SCROLL
       end
     end
 
@@ -209,7 +221,8 @@ module ::VideoRoom
       data = Discourse.cache.read(CIRCUIT_KEY)
       return false unless data.is_a?(Hash)
 
-      data["count"].to_i >= CIRCUIT_THRESHOLD && Time.zone.now.to_i - data["at"].to_i < CIRCUIT_COOLDOWN
+      data["count"].to_i >= CIRCUIT_THRESHOLD &&
+        Time.zone.now.to_i - data["at"].to_i < CIRCUIT_COOLDOWN
     rescue StandardError
       false
     end
@@ -217,7 +230,11 @@ module ::VideoRoom
     def self.record_failure!
       data = Discourse.cache.read(CIRCUIT_KEY)
       count = data.is_a?(Hash) ? data["count"].to_i + 1 : 1
-      Discourse.cache.write(CIRCUIT_KEY, { "count" => count, "at" => Time.zone.now.to_i }, expires_in: CIRCUIT_COOLDOWN)
+      Discourse.cache.write(
+        CIRCUIT_KEY,
+        { "count" => count, "at" => Time.zone.now.to_i },
+        expires_in: CIRCUIT_COOLDOWN,
+      )
     rescue StandardError
       nil
     end
@@ -235,7 +252,10 @@ module ::VideoRoom
           ua: UA,
           allowed_hosts: ALLOWED_HOSTS,
           max_bytes: MAX_RESPONSE_BYTES,
-          timeout: { open: 8, read: 20 },
+          timeout: {
+            open: 8,
+            read: 20,
+          },
           accept_encoding: "gzip, deflate",
         )
       unless res.ok?

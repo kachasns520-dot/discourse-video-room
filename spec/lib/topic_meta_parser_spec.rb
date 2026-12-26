@@ -125,7 +125,8 @@ RSpec.describe VideoRoom::TopicMetaParser do
     end
 
     it "站内绝对地址的 poster 可以当封面" do
-      cooked = "<video poster=\"#{Discourse.base_url}/uploads/e.jpg\"><source src=\"/uploads/e.mp4\"></video>"
+      cooked =
+        "<video poster=\"#{Discourse.base_url}/uploads/e.jpg\"><source src=\"/uploads/e.mp4\"></video>"
 
       result = described_class.parse(cooked)
 
@@ -156,10 +157,17 @@ RSpec.describe VideoRoom::TopicMetaParser do
     end
 
     it "重新同步不会冲掉已经回传的时长" do
-      meta = described_class.sync!(topic, '<div class="video-placeholder-container" data-video-src="/a.mp4"></div>')
+      meta =
+        described_class.sync!(
+          topic,
+          '<div class="video-placeholder-container" data-video-src="/a.mp4"></div>',
+        )
       meta.update!(duration_ms: 331_000)
 
-      described_class.sync!(topic, '<div class="video-placeholder-container" data-video-src="/a.mp4"></div>')
+      described_class.sync!(
+        topic,
+        '<div class="video-placeholder-container" data-video-src="/a.mp4"></div>',
+      )
 
       expect(meta.reload.duration_ms).to eq(331_000)
     end

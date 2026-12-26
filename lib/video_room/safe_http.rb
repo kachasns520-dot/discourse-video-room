@@ -14,24 +14,44 @@ module ::VideoRoom
   #   · 实际连接固定在已校验的那个 IP 上（防 DNS rebinding）
   #   · 不跟随重定向；流式读取，超出大小上限立刻中止（不会先把整包读进内存）
   module SafeHttp
-    class Error < StandardError; end
-    class BlockedError < Error; end
-    class TooLargeError < Error; end
-
-    Response = Struct.new(:status, :content_type, :content_encoding, :body, keyword_init: true) do
-      def ok?
-        status.to_i.between?(200, 299)
-      end
+    class Error < StandardError
     end
+    class BlockedError < Error
+    end
+    class TooLargeError < Error
+    end
+
+    Response =
+      Struct.new(:status, :content_type, :content_encoding, :body, keyword_init: true) do
+        def ok?
+          status.to_i.between?(200, 299)
+        end
+      end
 
     TIMEOUTS = { open: 5, read: 15 }.freeze
 
-    BLOCKED_RANGES = %w[
-      0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16
-      172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15
-      198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4
-      ::/128 ::1/128 fc00::/7 fe80::/10 ff00::/8
-    ].map { |cidr| IPAddr.new(cidr) }.freeze
+    BLOCKED_RANGES =
+      %w[
+        0.0.0.0/8
+        10.0.0.0/8
+        100.64.0.0/10
+        127.0.0.0/8
+        169.254.0.0/16
+        172.16.0.0/12
+        192.0.0.0/24
+        192.0.2.0/24
+        192.168.0.0/16
+        198.18.0.0/15
+        198.51.100.0/24
+        203.0.113.0/24
+        224.0.0.0/4
+        240.0.0.0/4
+        ::/128
+        ::1/128
+        fc00::/7
+        fe80::/10
+        ff00::/8
+      ].map { |cidr| IPAddr.new(cidr) }.freeze
 
     module_function
 
@@ -70,7 +90,15 @@ module ::VideoRoom
       raise BlockedError, e.message
     end
 
-    def get(url, ua:, allowed_hosts:, max_bytes: 8.megabytes, timeout: TIMEOUTS, referer: nil, accept_encoding: nil)
+    def get(
+      url,
+      ua:,
+      allowed_hosts:,
+      max_bytes: 8.megabytes,
+      timeout: TIMEOUTS,
+      referer: nil,
+      accept_encoding: nil
+    )
       uri, ip = validate!(url, allowed_hosts: allowed_hosts)
 
       http = Net::HTTP.new(uri.host, uri.port)
@@ -104,7 +132,11 @@ module ::VideoRoom
       end
 
       Response.new(status:, content_type:, content_encoding:, body:)
-    rescue Net::OpenTimeout, Net::ReadTimeout, Timeout::Error, SocketError, SystemCallError,
+    rescue Net::OpenTimeout,
+           Net::ReadTimeout,
+           Timeout::Error,
+           SocketError,
+           SystemCallError,
            OpenSSL::SSL::SSLError => e
       raise Error, e.message
     end

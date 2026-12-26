@@ -125,7 +125,10 @@ module ::VideoRoom
 
       html = html.dup.force_encoding(Encoding::UTF_8)
       html = html.scrub("") unless html.valid_encoding?
-      html[/property="og:image"\s+content="([^"]*)"/m, 1].to_s.sub(%r{\Ahttp://}, "https://").presence
+      html[/property="og:image"\s+content="([^"]*)"/m, 1]
+        .to_s
+        .sub(%r{\Ahttp://}, "https://")
+        .presence
     end
 
     # YouTube 的 hqdefault 是固定地址，不需要解析页面。
@@ -158,7 +161,7 @@ module ::VideoRoom
       name = key.presence || @meta&.topic_id || "episode"
       safe = name.to_s.gsub(/[^0-9A-Za-z_-]/, "")
 
-      tmp = Tempfile.new(["video-room-cover", ".jpg"])
+      tmp = Tempfile.new(%w[video-room-cover .jpg])
       tmp.binmode
       tmp.write(body)
       tmp.close
@@ -226,7 +229,14 @@ module ::VideoRoom
     end
 
     def http_get(url, ua:)
-      res = SafeHttp.get(url, ua: ua, allowed_hosts: ALLOWED_API_HOSTS, max_bytes: MAX_TEXT_BYTES, timeout: TIMEOUTS)
+      res =
+        SafeHttp.get(
+          url,
+          ua: ua,
+          allowed_hosts: ALLOWED_API_HOSTS,
+          max_bytes: MAX_TEXT_BYTES,
+          timeout: TIMEOUTS,
+        )
       res.ok? ? res.body.to_s : nil
     rescue SafeHttp::Error
       nil
@@ -241,7 +251,14 @@ module ::VideoRoom
       #
       # 所以下载图片这一步一个 Referer 都不能带：带上就被 403，
       # 之前封面一直补不上、只能人工跑一遍脚本，根因就是这里。
-      res = SafeHttp.get(url, ua: MOBILE_UA, allowed_hosts: ALLOWED_IMAGE_HOSTS, max_bytes: MAX_BYTES, timeout: TIMEOUTS)
+      res =
+        SafeHttp.get(
+          url,
+          ua: MOBILE_UA,
+          allowed_hosts: ALLOWED_IMAGE_HOSTS,
+          max_bytes: MAX_BYTES,
+          timeout: TIMEOUTS,
+        )
       return nil unless res.ok?
 
       body = res.body.to_s

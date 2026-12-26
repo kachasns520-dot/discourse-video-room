@@ -82,8 +82,14 @@ module ::VideoRoom
       user = guardian.user
       return true if limit <= 0 || user.nil?
 
-      Danmaku.alive
-        .where(topic_id: topic.id, video_index: params.video_index.to_i, user_id: user.id, source_kind: nil)
+      Danmaku
+        .alive
+        .where(
+          topic_id: topic.id,
+          video_index: params.video_index.to_i,
+          user_id: user.id,
+          source_kind: nil,
+        )
         .where("created_at > ?", 1.day.ago)
         .count < limit
     end

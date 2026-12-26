@@ -31,11 +31,7 @@ module ::VideoRoom
     # 序列化给前端的那一份。
     # 只给三个键：封面、时长（秒）、平台。前端只认这三个。
     def payload
-      {
-        cover_url: cover_url,
-        duration_seconds: duration_seconds,
-        kind: source_kind,
-      }
+      { cover_url: cover_url, duration_seconds: duration_seconds, kind: source_kind }
     end
 
     # 这一帖是不是视频分类里的（含子分类）。
@@ -46,13 +42,11 @@ module ::VideoRoom
       return false if category_id.nil?
 
       id = category_id.to_i
-      configured = [
-        SiteSetting.video_room_category.to_s,
-        SiteSetting.video_room_danmaku_categories.to_s,
-      ]
-        .flat_map { |value| value.split("|") }
-        .reject(&:blank?)
-        .map(&:to_i)
+      configured =
+        [
+          SiteSetting.video_room_category.to_s,
+          SiteSetting.video_room_danmaku_categories.to_s,
+        ].flat_map { |value| value.split("|") }.reject(&:blank?).map(&:to_i)
       return false if configured.empty?
       return true if configured.include?(id)
 
@@ -68,13 +62,11 @@ module ::VideoRoom
     # 同一个 Topic 实例在一次请求里被序列化多次时（列表 + 建议 + 相关），
     # Rails 会把已加载的关联记在实例上，只有第一次查库。
     def self.payload_for(topic_id)
-      where(topic_id: topic_id).pick(:cover_url, :duration_ms, :source_kind)&.then do |cover, ms, kind|
-        {
-          cover_url: cover,
-          duration_seconds: ms && (ms / 1000.0).round(3),
-          kind: kind,
-        }
-      end
+      where(topic_id: topic_id)
+        .pick(:cover_url, :duration_ms, :source_kind)
+        &.then do |cover, ms, kind|
+          { cover_url: cover, duration_seconds: ms && (ms / 1000.0).round(3), kind: kind }
+        end
     end
 
     # 「更多视频」与详情面板要显示的正文：首楼完整的 cooked。
@@ -107,3 +99,21 @@ module ::VideoRoom
     end
   end
 end
+# == Schema Information
+#
+# Table name: video_room_topic_meta
+#
+#  id          :bigint           not null, primary key
+#  cover_url   :string
+#  duration_ms :bigint
+#  parsed_at   :datetime
+#  source_kind :string
+#  source_url  :string
+#  created_at  :datetime         not null
+#  updated_at  :datetime         not null
+#  topic_id    :integer          not null
+#
+# Indexes
+#
+#  index_video_room_topic_meta_on_topic_id  (topic_id) UNIQUE
+#

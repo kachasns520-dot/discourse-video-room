@@ -2,7 +2,7 @@
 
 # name: discourse-video-room
 # about: 视频房间：整屏播放页（桌面双栏 / 手机竖滑）与弹幕
-# version: 1.0.1
+# version: 1.0.2
 # authors: kpann
 # required_version: 2026.11.0-latest
 # 写 2026.11.0-latest 而不是 2026.11.0：核心发布的版本串是 2026.11.0-latest.1，
@@ -18,7 +18,11 @@ register_asset "stylesheets/common/video-room-list-card.scss"
 # 核心当前版本对 frame_src/media_src 还没有开放扩展（会被忽略），先登记好：
 # 以后核心收紧/开放默认 CSP 时，外链播放器与 hls.js 的 blob: 不会被误拦。
 extend_content_security_policy(
-  frame_src: %w[https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com],
+  frame_src: %w[
+    https://www.youtube.com
+    https://www.youtube-nocookie.com
+    https://player.bilibili.com
+  ],
   media_src: %w[blob:],
 )
 
@@ -76,9 +80,7 @@ after_initialize do
     meta&.payload
   end
 
-  add_to_serializer(:topic_view, :video_room_meta) do
-    object.topic.video_room_topic_meta&.payload
-  end
+  add_to_serializer(:topic_view, :video_room_meta) { object.topic.video_room_topic_meta&.payload }
 
   # 「更多视频」与详情面板的正文。
   #
@@ -131,7 +133,9 @@ after_initialize do
   # 用 delete_all 而不是逐条 trash!：帖子都不存在了，软删没有意义。
   on(:topic_destroyed) do |topic|
     subscription_ids = VideoRoom::DanmakuSyncSubscription.where(topic_id: topic.id).pluck(:id)
-    VideoRoom::DanmakuSyncRun.where(subscription_id: subscription_ids).delete_all if subscription_ids.present?
+    if subscription_ids.present?
+      VideoRoom::DanmakuSyncRun.where(subscription_id: subscription_ids).delete_all
+    end
     VideoRoom::Danmaku.where(topic_id: topic.id).delete_all
     VideoRoom::DanmakuSyncSubscription.where(topic_id: topic.id).delete_all
   rescue StandardError => e

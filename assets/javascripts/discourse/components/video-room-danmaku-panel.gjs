@@ -1,8 +1,6 @@
 /* eslint-disable ember/template-no-invalid-interactive -- 发送面板的遮罩是「点外面收起」的命中区，不是按钮。*/
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
-import { fn } from "@ember/helper";
-import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import { trustHTML } from "@ember/template";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
