@@ -185,7 +185,7 @@ table.topic-list--video-room td.vr-video-card__cell {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgb(var(--always-black-rgb) / 0.42);
+  background: rgb(var(--always-black-rgb), 0.42);
   color: rgb(var(--vr-card-ink-rgb));
   opacity: 0;
   backdrop-filter: blur(2px);
@@ -240,7 +240,7 @@ table.topic-list--video-room td.vr-video-card__cell {
   inset-inline-end: 8px;
   padding: 2px 5px;
   border-radius: 4px;
-  background: rgb(var(--always-black-rgb) / 0.72);
+  background: rgb(var(--always-black-rgb), 0.72);
   color: rgb(var(--vr-card-ink-rgb));
   font-size: var(--font-down-2);
   font-variant-numeric: tabular-nums;

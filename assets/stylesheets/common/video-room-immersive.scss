@@ -296,7 +296,7 @@
 
   .d-icon {
     font-size: 30px;
-    filter: drop-shadow(0 1px 3px rgb(var(--always-black-rgb) / 35%));
+    filter: drop-shadow(0 1px 3px rgb(var(--always-black-rgb), 35%));
   }
 
   span {
@@ -325,7 +325,7 @@
   // 再抬一点：合集条下沿原来只离屏底 32px，容易被手机底部手势条压住。
   // 安全区一起加上：iPhone 的横条会盖住最后一行字。
   padding: 60px 72px calc(48px + env(safe-area-inset-bottom, 0px)) 16px;
-  background: linear-gradient(transparent, rgb(var(--always-black-rgb) / 50%));
+  background: linear-gradient(transparent, rgb(var(--always-black-rgb), 50%));
 
   // 整条渐变铺满整屏宽，但不能挡住右列互动按钮：整块不吃点击，只把可点的子元素放出来
   pointer-events: none;
@@ -344,7 +344,7 @@
   font-size: 16px;
   font-weight: 600;
   text-decoration: none;
-  text-shadow: 0 1px 3px rgb(var(--always-black-rgb) / 40%);
+  text-shadow: 0 1px 3px rgb(var(--always-black-rgb), 40%);
 }
 
 .vr-immersive__title {
@@ -424,7 +424,7 @@
 .vr-immersive__mask {
   position: absolute;
   inset: 0;
-  background: rgb(var(--always-black-rgb) / 40%);
+  background: rgb(var(--always-black-rgb), 40%);
   z-index: 20;
 }
 
@@ -1025,7 +1025,7 @@ body:has(#reply-control.open)
   border-radius: 12px;
   background: rgb(28 28 32 / 96%);
   color: var(--vr-ink);
-  box-shadow: 0 10px 30px rgb(var(--always-black-rgb) / 45%);
+  box-shadow: 0 10px 30px rgb(var(--always-black-rgb), 45%);
 }
 
 .vr-immersive__dm-head {
@@ -1132,7 +1132,7 @@ body:has(#reply-control.open)
   height: 40px;
   border: 0;
   border-radius: 50%;
-  background: rgb(var(--always-black-rgb) / 35%);
+  background: rgb(var(--always-black-rgb), 35%);
   color: var(--vr-ink);
   font-size: 18px;
   cursor: pointer;
@@ -1784,7 +1784,7 @@ body:has(#reply-control.open) .vr-immersive {
   height: 18px;
   border-radius: 50%;
   background: var(--secondary);
-  box-shadow: 0 1px 2px rgb(var(--always-black-rgb) / 0.2);
+  box-shadow: 0 1px 2px rgb(var(--always-black-rgb), 0.2);
   transition: transform 160ms ease;
 }
 
@@ -1861,7 +1861,7 @@ body:has(#reply-control.open) .vr-immersive {
   padding: 10px 20px;
   border: 0;
   border-radius: 999px;
-  background: rgb(var(--always-black-rgb) / 65%);
+  background: rgb(var(--always-black-rgb), 65%);
   color: var(--vr-ink);
   font-size: var(--font-0);
   cursor: pointer;

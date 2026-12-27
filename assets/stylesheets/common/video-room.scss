@@ -101,7 +101,7 @@
     white-space: nowrap;
     font-size: 22px;
     line-height: 26px;
-    text-shadow: 0 1px 3px rgb(var(--always-black-rgb) / 70%);
+    text-shadow: 0 1px 3px rgb(var(--always-black-rgb), 70%);
     will-change: transform;
 
     // 层本身不吃点击（否则整块盖住画面、连暂停都点不到），
@@ -130,7 +130,7 @@
   height: 48px;
   border: 0;
   border-radius: 50%;
-  background: rgb(var(--always-black-rgb) / 35%);
+  background: rgb(var(--always-black-rgb), 35%);
   color: var(--vrp-ink);
   font-size: 20px;
   cursor: pointer;
@@ -177,13 +177,13 @@
   width: 48px;
   height: 48px;
   font-size: 30px;
-  filter: drop-shadow(0 1px 3px rgb(var(--always-black-rgb) / 35%));
+  filter: drop-shadow(0 1px 3px rgb(var(--always-black-rgb), 35%));
 }
 
 .vrp__action-num {
   font-size: 11px;
   line-height: 1;
-  text-shadow: 0 1px 2px rgb(var(--always-black-rgb) / 45%);
+  text-shadow: 0 1px 2px rgb(var(--always-black-rgb), 45%);
 }
 
 .vrp__action--avatar {
@@ -238,7 +238,7 @@
   z-index: 12;
   width: 510px;
   max-width: calc(100% - 140px);
-  text-shadow: 0 1px 3px rgb(var(--always-black-rgb) / 45%);
+  text-shadow: 0 1px 3px rgb(var(--always-black-rgb), 45%);
 }
 
 .vrp__author {
@@ -401,7 +401,7 @@
   translate: -50% -50%;
   border-radius: 50%;
   background: rgb(var(--vr-ink-rgb));
-  box-shadow: 0 0 4px rgb(var(--always-black-rgb) / 45%);
+  box-shadow: 0 0 4px rgb(var(--always-black-rgb), 45%);
 }
 
 // 弹幕条：画面内贴底 56 高，渐变压底（LightSNS 实测 y844 h56，输入条 y854 h36）
@@ -415,7 +415,7 @@
   gap: 8px;
   height: var(--vrp-bar-height);
   padding: 0 16px;
-  background: linear-gradient(transparent, rgb(var(--always-black-rgb) / 60%));
+  background: linear-gradient(transparent, rgb(var(--always-black-rgb), 60%));
 }
 
 .vrp__dot {
@@ -496,7 +496,7 @@
   padding: 16px 18px;
   border-radius: 12px;
   background: rgb(28 28 32 / 95%);
-  box-shadow: 0 8px 32px rgb(var(--always-black-rgb) / 40%);
+  box-shadow: 0 8px 32px rgb(var(--always-black-rgb), 40%);
 }
 
 .vrp__palette {
@@ -509,7 +509,7 @@
   padding: 14px;
   border-radius: 12px;
   background: rgb(28 28 32 / 95%);
-  box-shadow: 0 8px 32px rgb(var(--always-black-rgb) / 40%);
+  box-shadow: 0 8px 32px rgb(var(--always-black-rgb), 40%);
 }
 
 .vrp__list-panel {
@@ -525,7 +525,7 @@
   border-radius: 12px;
   background: rgb(22 24 35 / 78%);
   backdrop-filter: blur(18px);
-  box-shadow: 0 14px 40px rgb(var(--always-black-rgb) / 34%);
+  box-shadow: 0 14px 40px rgb(var(--always-black-rgb), 34%);
   overflow: hidden;
 }
 
@@ -693,7 +693,7 @@
 .vrp__tab {
   border: 0;
   background: transparent;
-  color: rgb(var(--primary-rgb) / 60%);
+  color: rgb(var(--primary-rgb), 60%);
   font-size: 15px;
   font-weight: 400;
   cursor: pointer;
@@ -721,7 +721,7 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--vrp-ink);
+  color: var(--primary);
   text-align: start;
   cursor: pointer;
 
@@ -740,7 +740,7 @@
   width: 130px;
   height: 78px;
   border-radius: 8px;
-  background: rgb(var(--primary-rgb) / 8%);
+  background: rgb(var(--primary-rgb), 8%);
   overflow: hidden;
 }
 
@@ -756,7 +756,7 @@
   bottom: 4px;
   padding: 0 4px;
   border-radius: 3px;
-  background: rgb(var(--always-black-rgb) / 60%);
+  background: rgb(var(--always-black-rgb), 60%);
   font-size: 11px;
 }
 
@@ -778,7 +778,7 @@
   display: block;
   margin-top: 6px;
   font-size: 12px;
-  color: rgb(var(--primary-rgb) / 52%);
+  color: rgb(var(--primary-rgb), 52%);
 }
 
 .vrp__item--episode {
@@ -793,7 +793,7 @@
 .vrp__comment-name {
   margin-bottom: 4px;
   font-size: 13px;
-  color: rgb(var(--primary-rgb) / 72%);
+  color: rgb(var(--primary-rgb), 72%);
 }
 
 .vrp__comment-text {
@@ -809,7 +809,7 @@
   padding: 32px 12px;
   text-align: center;
   font-size: 13px;
-  color: rgb(var(--primary-rgb) / 45%);
+  color: rgb(var(--primary-rgb), 45%);
 }
 
 // 整屏页：收掉核心的外壳宽度与内边距
@@ -852,7 +852,7 @@ body.vr-page .powered-by-discourse {
   height: 72px;
   border: 0;
   border-radius: 50%;
-  background: rgb(var(--always-black-rgb) / 45%);
+  background: rgb(var(--always-black-rgb), 45%);
   color: rgb(var(--vr-ink-rgb));
   font-size: 30px;
   cursor: pointer;
@@ -909,7 +909,7 @@ body.vr-page .powered-by-discourse {
 .vrc__state {
   padding: 24px 12px;
   font-size: 13px;
-  color: var(--vrp-ink-soft);
+  color: var(--primary-medium);
   text-align: center;
 }
 
@@ -965,7 +965,7 @@ body.vr-page .powered-by-discourse {
   border-radius: 12px;
   background: rgb(28 28 32 / 96%);
   color: rgb(var(--vr-ink-rgb));
-  box-shadow: 0 10px 30px rgb(var(--always-black-rgb) / 45%);
+  box-shadow: 0 10px 30px rgb(var(--always-black-rgb), 45%);
 }
 
 .vrp__dm-menu-head {
@@ -1566,7 +1566,7 @@ html.kpv-sheet-open body {
   background: var(--secondary);
   border-top: 1px solid var(--primary-low);
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -10px 30px rgb(var(--always-black-rgb) / 0.3);
+  box-shadow: 0 -10px 30px rgb(var(--always-black-rgb), 0.3);
   transform: translateY(100%);
   transition: transform 0.3s cubic-bezier(0.1, 0.9, 0.2, 1);
   overscroll-behavior: contain;
@@ -1590,7 +1590,7 @@ html.kpv-sheet-open body {
   inset: 0;
   z-index: 1299;
   display: block;
-  background: rgb(var(--always-black-rgb) / 0.45);
+  background: rgb(var(--always-black-rgb), 0.45);
 }
 
 .kpv-coll.is-open .kpv-coll__close {
@@ -1709,7 +1709,7 @@ html.kpv-sheet-open body {
   border: 1px solid var(--primary-low);
   border-radius: var(--d-border-radius);
   background: var(--secondary);
-  box-shadow: 0 10px 26px rgb(var(--always-black-rgb) / 35%);
+  box-shadow: 0 10px 26px rgb(var(--always-black-rgb), 35%);
   color: var(--primary);
   font-size: var(--font-down-1);
 }
@@ -2434,7 +2434,7 @@ html
     border: 0;
     border-radius: var(--d-border-radius);
     background: var(--secondary);
-    box-shadow: 0 18px 48px rgb(var(--always-black-rgb) / 35%);
+    box-shadow: 0 18px 48px rgb(var(--always-black-rgb), 35%);
   }
 
   .kpv__collection-head {
@@ -2744,7 +2744,7 @@ html
   background: var(--secondary);
   color: var(--primary);
   text-shadow: none;
-  box-shadow: 0 14px 40px rgb(var(--always-black-rgb) / 38%);
+  box-shadow: 0 14px 40px rgb(var(--always-black-rgb), 38%);
   translate: -50% 0;
   transform: translateZ(0);
 }

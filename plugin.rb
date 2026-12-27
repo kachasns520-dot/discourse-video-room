@@ -2,7 +2,7 @@
 
 # name: discourse-video-room
 # about: 视频房间：整屏播放页（桌面双栏 / 手机竖滑）与弹幕
-# version: 1.0.3
+# version: 1.0.4
 # authors: kpann
 # required_version: 2026.11.0-latest
 # 写 2026.11.0-latest 而不是 2026.11.0：核心发布的版本串是 2026.11.0-latest.1，
