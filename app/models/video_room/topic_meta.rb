@@ -75,13 +75,34 @@ module ::VideoRoom
     #   核心的 topic.excerpt 会把换行压成空格，再把全文截到 255 字；
     #   上一版这里自己截到 600 字。两种截断都会让「更多视频」看到的
     #   内容与视频内页主帖不一致 —— 而要求是两边完全一致。
-    # 所以这里不做任何裁剪：cooked 是核心烘焙并净化过的 HTML，
-    # 前端按 HTML 渲染，段落、图片、链接、列表都跟内页一样。
+    # 文字内容不做任何裁剪：cooked 是核心烘焙并净化过的 HTML，
+    # 段落、图片、链接、列表都跟内页一样；只剥掉下面这些视频页重复的媒体节点。
     #
+    # 视频页里重复的媒体节点：播放器本体、onebox 卡片、bilibili-onebox 占位卡、
+    # 只有一条视频地址的段落。CSS 藏了它们，但 display:none 仍会让浏览器
+    # 加载 iframe / 封面图，所以在序列化这一层直接剥掉。
+    MEDIA_SELECTORS = %w[
+      iframe
+      video
+      .video-placeholder-container
+      .youtube-onebox
+      .lazy-video-container
+      .lazy-video-wrapper
+      .video-container
+      .video-onebox
+      .bilibili-onebox
+      .bilibili-onebox-placeholder
+      .kpv-source-line
+    ].join(", ").freeze
+
     # 传的是首楼 Post（preload 过的对象），拿不到就退回按 topic 查一次。
     def self.body_for(post_or_topic)
       cooked = post_cooked(post_or_topic)
-      cooked.presence
+      return nil if cooked.blank?
+
+      fragment = Nokogiri::HTML5.fragment(cooked)
+      fragment.css(MEDIA_SELECTORS).each(&:remove)
+      fragment.to_html
     end
 
     def self.post_cooked(post_or_topic)

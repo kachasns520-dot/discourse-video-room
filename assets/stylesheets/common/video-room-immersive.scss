@@ -1458,10 +1458,18 @@ body:has(#reply-control.open) .vr-immersive {
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-// 「更多视频」那段正文里，YouTube 的播放器是一个 div.youtube-onebox（高 0、自带 12px 下边距）。
-// 收掉它，并把前后两段文字的边距一起清掉。
+// 「更多视频」那段正文里，YouTube 的播放器是一个 div.youtube-onebox（高 0、自带 12px 下边距）；
+// 正式站的 discourse-bilibili-onebox 则会把 B 站 iframe 换成 div.bilibili-onebox-placeholder。
+// 收掉它们，并把前后两段文字的边距一起清掉。
 .vr-immersive__detail-body
-  > :is(.youtube-onebox, .lazy-video-container, .video-container) {
+  > :is(
+    .youtube-onebox,
+    .lazy-video-container,
+    .video-container,
+    .bilibili-onebox,
+    .bilibili-onebox-placeholder,
+    iframe
+  ) {
   display: none;
   margin-block: 0;
 }
@@ -1472,6 +1480,7 @@ body:has(#reply-control.open) .vr-immersive {
       .youtube-onebox,
       .lazy-video-container,
       .lazy-video-wrapper,
+      .bilibili-onebox-placeholder,
       .kpv-source-line
     )
   ) {
@@ -1483,6 +1492,7 @@ body:has(#reply-control.open) .vr-immersive {
     .youtube-onebox,
     .lazy-video-container,
     .lazy-video-wrapper,
+    .bilibili-onebox-placeholder,
     .kpv-source-line
   )
   + p {

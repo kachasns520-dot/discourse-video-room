@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.3 — 2026-12-27
+
+修复 B 站视频在视频页重复显示 / 后台加载：
+
+- 服务端 `video_room_body` 序列化时剥掉视频页重复的媒体节点（iframe、video、onebox 卡片、
+  `bilibili-onebox-placeholder` 占位卡、只有一条视频地址的段落）：房间描述与手机详情不再
+  生成隐藏的 B 站 iframe（正式站 30 集帖子从 30 个隐藏 iframe / 217 个 B 站请求降到只剩主播放器）。
+- 视频内页、手机详情正文、房间描述的隐藏名单补上 `.bilibili-onebox-placeholder`：正式站装了
+  `discourse-bilibili-onebox` 时它会把 iframe 换成占位卡（封面 + 播放键），之前漏了这条规则，
+  导致 B 站合集帖的占位卡全部直接显示。
+
 ## 1.0.2 — 2026-12-26
 
 CI 与发布工程修复（功能与 1.0.1 相同）：

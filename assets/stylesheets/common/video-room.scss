@@ -301,7 +301,8 @@
   iframe,
   .video-placeholder-container,
   .youtube-onebox,
-  .bilibili-onebox {
+  .bilibili-onebox,
+  .bilibili-onebox-placeholder {
     display: none;
   }
 }
@@ -1765,6 +1766,15 @@ html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked aside.o
 // 漏了这一条的话正文里 29 个 iframe 全留着，而播放器块又因为抽不到视频不显示，
 // 结果是整帖一个能播的都没有（正式站实测）。
 html body.vr-topic-player .post-stream .topic-post:first-of-type .cooked iframe.bilibili-onebox,
+// 正式站装了 discourse-bilibili-onebox：它会把 iframe 换成
+// div.bilibili-onebox-placeholder（封面 + 播放键）。浏览器解析时 <div> 会被
+// 挤出 <p class="kpv-source-line">，只靠那一条规则藏不住，这里补上。
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  .bilibili-onebox-placeholder,
 // 整段只有一条播放地址的那一行：地址已经在上面的播放器里了，正文不再重复。
 // 整段一起收掉；段落本身留在 cooked 里，可选中、可复制，只是不在视频页画出来。
 //
@@ -1783,6 +1793,13 @@ html
   .topic-post:first-of-type
   .cooked
   .kpv-source-line
+  + p,
+html
+  body.vr-topic-player
+  .post-stream
+  .topic-post:first-of-type
+  .cooked
+  .bilibili-onebox-placeholder
   + p {
   margin-top: 0;
 }
